@@ -73,30 +73,29 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$label disalin (clipboard otomatis bersih 30 detik).'),
+        content: Text(widget.controller.s.copiedSecretToast(label)),
       ),
     );
   }
 
   Future<void> _confirmDelete() async {
+    final s = widget.controller.s;
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Entri Ini?'),
-        content: Text(
-          'Hapus "${widget.account.displayTitle}" secara permanen dari Ruang Akun?',
-        ),
+        title: Text(s.deleteConfirmTitle),
+        content: Text(s.deleteConfirmBody(widget.account.displayTitle)),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
+            child: Text(s.delete),
           ),
         ],
       ),
@@ -113,6 +112,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
     final theme = Theme.of(context);
     final a = widget.account;
     final c = widget.controller;
+    final s = c.s;
     final parentAccount = c.getAccountById(a.linkedAccountId);
     final childAccounts = c.getLinkedChildAccounts(a.id);
     final totp = TotpService.generate(a.totpSecret);
@@ -127,10 +127,9 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
             : null,
         automaticallyImplyLeading: false,
         titleSpacing: widget.isMobileFullScreen ? 0 : 20,
-        title: Text(a.kind.label),
+        title: Text(s.kindLabel(a.kind)),
         actions: <Widget>[
           IconButton(
-            tooltip: a.isFavorite ? 'Hapus Favorit' : 'Jadikan Favorit',
             icon: Icon(
               a.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
               color: a.isFavorite ? const Color(0xFFD99B26) : null,
@@ -138,7 +137,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
             onPressed: () => c.saveAccount(a.copyWith(isFavorite: !a.isFavorite)),
           ),
           IconButton(
-            tooltip: 'Edit Entri',
+            tooltip: s.edit,
             icon: const Icon(Icons.edit_outlined, size: 20),
             onPressed: () => showAccountFormDialog(
               context,
@@ -147,7 +146,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
             ),
           ),
           IconButton(
-            tooltip: 'Hapus',
+            tooltip: s.delete,
             icon: Icon(
               Icons.delete_outline_rounded,
               size: 20,
@@ -203,17 +202,17 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                                   text: a.accountLabel,
                                   highlight: true,
                                 ),
-                              _SmallBadge(text: a.category.label),
+                              _SmallBadge(text: s.categoryLabel(a.category)),
                               if (a.kind == AccountKind.apiKey)
                                 _SmallBadge(text: a.environment),
                               if (a.isExpired)
                                 _SmallBadge(
-                                  text: 'KEDALUWARSA',
+                                  text: 'EXPIRED',
                                   isError: true,
                                 )
                               else if (a.isExpiringSoon)
                                 _SmallBadge(
-                                  text: 'Segera Expired',
+                                  text: s.isEn ? 'Expiring' : 'Segera Expired',
                                   isError: true,
                                 ),
                             ],
@@ -223,7 +222,6 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                     ),
                     if (a.url.trim().isNotEmpty)
                       IconButton(
-                        tooltip: 'Buka Website / Console',
                         icon: const Icon(Icons.open_in_new_rounded, size: 20),
                         onPressed: () {
                           final raw = a.url.trim();
@@ -281,7 +279,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(
-                              'Kode 2FA (TOTP)',
+                              s.totpLiveTitle,
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -301,9 +299,9 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                         ),
                       ),
                       FilledButton.icon(
-                        onPressed: () => _copySecret(totp.rawCode, 'Kode 2FA'),
+                        onPressed: () => _copySecret(totp.rawCode, '2FA OTP'),
                         icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('Salin OTP'),
+                        label: Text(s.copyOtp),
                       ),
                     ],
                   ),
@@ -323,29 +321,26 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                   children: <Widget>[
                     if (a.projectName.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'Project / Aplikasi',
+                        label: 'Project',
                         value: a.projectName,
-                        onCopy: () => _copySecret(a.projectName, 'Nama Project'),
+                        onCopy: () => _copySecret(a.projectName, 'Project'),
                       ),
                     if (a.accountNumber.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'Nomor Rekening / Kartu',
+                        label: s.isEn ? 'Account / Card No.' : 'Nomor Rekening',
                         value: a.accountNumber,
                         monospace: true,
-                        onCopy: () =>
-                            _copySecret(a.accountNumber, 'Nomor Rekening'),
+                        onCopy: () => _copySecret(a.accountNumber, 'Account No'),
                       ),
                     if (a.cardExpiry.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'Masa Berlaku',
+                        label: s.isEn ? 'Expiry' : 'Masa Berlaku',
                         value: a.cardExpiry,
                         monospace: true,
                       ),
                     if (a.username.isNotEmpty)
                       _DetailFieldRow(
-                        label: a.kind == AccountKind.finance
-                            ? 'User ID / Nasabah'
-                            : 'Username / ID',
+                        label: 'Username / ID',
                         value: a.username,
                         onCopy: () => _copySecret(a.username, 'Username'),
                       ),
@@ -357,21 +352,21 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                       ),
                     if (a.phone.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'Nomor HP',
+                        label: s.isEn ? 'Phone' : 'Nomor HP',
                         value: a.phone,
                         monospace: true,
-                        onCopy: () => _copySecret(a.phone, 'Nomor HP'),
+                        onCopy: () => _copySecret(a.phone, 'Phone'),
                       ),
                     if (a.apiKey.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'API Key / Public Key',
+                        label: 'API Key',
                         value: a.apiKey,
                         monospace: true,
                         onCopy: () => _copySecret(a.apiKey, 'API Key'),
                       ),
                     if (a.secretKey.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'Secret Key / Private Token',
+                        label: 'Secret Key',
                         value: a.secretKey,
                         monospace: true,
                         masked: !_revealSecretKey,
@@ -387,15 +382,14 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                         monospace: true,
                         masked: !_revealPassword,
                         strengthScore: CryptoService.scorePassword(a.password),
+                        isEn: s.isEn,
                         onToggleMask: () =>
                             setState(() => _revealPassword = !_revealPassword),
                         onCopy: () => _copySecret(a.password, 'Password'),
                       ),
                     if (a.pin.isNotEmpty)
                       _DetailFieldRow(
-                        label: a.kind == AccountKind.finance
-                            ? 'PIN Transaksi / M-PIN'
-                            : 'PIN Keamanan',
+                        label: 'PIN',
                         value: a.pin,
                         monospace: true,
                         masked: !_revealPin,
@@ -405,13 +399,13 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                       ),
                     if (a.url.isNotEmpty)
                       _DetailFieldRow(
-                        label: 'URL / Endpoint',
+                        label: 'URL',
                         value: a.url,
                         onCopy: () => _copySecret(a.url, 'URL'),
                       ),
                     if (a.expiresAtMs != null)
                       _DetailFieldRow(
-                        label: 'Tanggal Kedaluwarsa',
+                        label: s.isEn ? 'Expires' : 'Kedaluwarsa',
                         value: DateFormat('dd MMMM yyyy').format(
                           DateTime.fromMillisecondsSinceEpoch(a.expiresAtMs!),
                         ),
@@ -419,7 +413,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                     ...a.customFields.map((cf) {
                       final revealed = _revealedCustomIds.contains(cf.id);
                       return _DetailFieldRow(
-                        label: cf.label.isEmpty ? 'Kolom Kustom' : cf.label,
+                        label: cf.label.isEmpty ? 'Field' : cf.label,
                         value: cf.value,
                         monospace: cf.isHidden,
                         masked: cf.isHidden && !revealed,
@@ -457,7 +451,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        'Relasi & Metode Login',
+                        s.relationSection,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -466,7 +460,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Metode: ${a.loginMethod}',
+                        a.loginMethod,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       if (parentAccount != null) ...<Widget>[
@@ -495,7 +489,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: <Widget>[
                                       Text(
-                                        'Masuk via ${parentAccount.displayTitle}',
+                                        parentAccount.displayTitle,
                                         style: const TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w600,
@@ -525,7 +519,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                       if (childAccounts.isNotEmpty) ...<Widget>[
                         const SizedBox(height: 12),
                         Text(
-                          'Dipakai Login oleh (${childAccounts.length} akun):',
+                          s.usedByAccounts(childAccounts.length),
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -571,7 +565,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                       Row(
                         children: <Widget>[
                           Text(
-                            'Recovery / Backup Codes',
+                            s.recoveryTitle,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -587,7 +581,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                                   .join('\n'),
                               'Recovery Codes',
                             ),
-                            child: const Text('Salin Semua Aktif'),
+                            child: Text(s.copyActiveRecovery),
                           ),
                         ],
                       ),
@@ -611,7 +605,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                                   : theme.colorScheme.onSurface,
                             ),
                           ),
-                          subtitle: rc.used ? const Text('Sudah dipakai') : null,
+                          subtitle: rc.used ? Text(s.recoveryUsed) : null,
                           onChanged: (val) {
                             final updatedCodes =
                                 List<RecoveryCodeEntry>.from(a.recoveryCodes);
@@ -641,7 +635,7 @@ class _AccountDetailPaneState extends State<AccountDetailPane> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        'Catatan Akun',
+                        s.accountNotesSection,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -713,6 +707,7 @@ class _DetailFieldRow extends StatelessWidget {
     this.monospace = false,
     this.masked = false,
     this.strengthScore,
+    this.isEn = false,
     this.onToggleMask,
     this.onCopy,
   });
@@ -722,6 +717,7 @@ class _DetailFieldRow extends StatelessWidget {
   final bool monospace;
   final bool masked;
   final int? strengthScore;
+  final bool isEn;
   final VoidCallback? onToggleMask;
   final VoidCallback? onCopy;
 
@@ -754,25 +750,39 @@ class _DetailFieldRow extends StatelessWidget {
                     ),
                     if (strengthScore != null) ...<Widget>[
                       const SizedBox(width: 8),
-                      _StrengthPill(score: strengthScore!),
+                      _StrengthPill(score: strengthScore!, isEn: isEn),
                     ],
                   ],
                 ),
                 const SizedBox(height: 3),
-                SelectableText(
-                  shown,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: monospace ? ChenJianTheme.monoFontFamily : null,
+                if (masked && onToggleMask != null)
+                  GestureDetector(
+                    onTap: onToggleMask,
+                    child: Text(
+                      shown,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: ChenJianTheme.monoFontFamily,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  )
+                else
+                  SelectableText(
+                    shown,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      fontFamily:
+                          monospace ? ChenJianTheme.monoFontFamily : null,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
           if (onToggleMask != null)
             IconButton(
-              tooltip: masked ? 'Tampilkan' : 'Sembunyikan',
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 masked
@@ -784,7 +794,6 @@ class _DetailFieldRow extends StatelessWidget {
             ),
           if (onCopy != null)
             IconButton(
-              tooltip: 'Salin $label',
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 Icons.copy_rounded,
@@ -800,15 +809,16 @@ class _DetailFieldRow extends StatelessWidget {
 }
 
 class _StrengthPill extends StatelessWidget {
-  const _StrengthPill({required this.score});
+  const _StrengthPill({required this.score, required this.isEn});
   final int score;
+  final bool isEn;
 
   @override
   Widget build(BuildContext context) {
     final (String text, Color color) = switch (score) {
-      <= 1 => ('Lemah', const Color(0xFFB8432E)),
-      2 => ('Sedang', const Color(0xFFB7811E)),
-      _ => ('Kuat', const Color(0xFF2E7D52)),
+      <= 1 => (isEn ? 'Weak' : 'Lemah', const Color(0xFFB8432E)),
+      2 => (isEn ? 'Fair' : 'Sedang', const Color(0xFFB7811E)),
+      _ => (isEn ? 'Strong' : 'Kuat', const Color(0xFF2E7D52)),
     };
     return Text(
       text,

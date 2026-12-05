@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/brand_catalog.dart';
 import '../../core/crypto_service.dart';
 import '../../core/hlc.dart';
@@ -174,8 +175,9 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
   }
 
   Future<void> _pickCustomLogo() async {
+    final s = widget.controller.s;
     final picked = await FilePicker.pickFile(
-      dialogTitle: 'Pilih Gambar Logo Akun',
+      dialogTitle: s.changeLogo,
       type: FileType.image,
     );
     if (picked == null) return;
@@ -183,8 +185,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
     if (bytes.length > 512 * 1024) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pilih ikon berukuran di bawah 500 KB agar sinkronisasi ringan.'),
+          SnackBar(
+            content: Text(s.isEn ? 'Max image size 500 KB.' : 'Maksimal ukuran gambar 500 KB.'),
           ),
         );
       }
@@ -197,6 +199,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
   }
 
   void _openBrandCatalogPicker() {
+    final s = widget.controller.s;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -214,7 +217,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                   Row(
                     children: <Widget>[
                       Text(
-                        'Pilih Logo Brand Resmi',
+                        s.pickLogoTitle,
                         style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -226,7 +229,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                           _pickCustomLogo();
                         },
                         icon: const Icon(Icons.upload_file_rounded, size: 18),
-                        label: const Text('Upload Gambar'),
+                        label: Text(s.uploadImage),
                       ),
                     ],
                   ),
@@ -301,112 +304,16 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
     );
   }
 
-  void _openPasswordGenerator(TextEditingController targetCtrl) {
-    int len = 20;
-    bool symbols = true;
-    String generated = CryptoService.generatePassword(length: len, symbols: symbols);
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Generator Password & Secret'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: SelectableText(
-                    generated,
-                    style: const TextStyle(
-                      fontFamily: ChenJianTheme.monoFontFamily,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: <Widget>[
-                    Text('Panjang: $len'),
-                    Expanded(
-                      child: Slider(
-                        min: 8,
-                        max: 48,
-                        divisions: 40,
-                        value: len.toDouble(),
-                        onChanged: (v) {
-                          setModal(() {
-                            len = v.round();
-                            generated = CryptoService.generatePassword(
-                              length: len,
-                              symbols: symbols,
-                            );
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Sertakan Simbol (!@#\$%)'),
-                  value: symbols,
-                  onChanged: (v) {
-                    setModal(() {
-                      symbols = v;
-                      generated = CryptoService.generatePassword(
-                        length: len,
-                        symbols: symbols,
-                      );
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () {
-                setModal(() {
-                  generated = CryptoService.generatePassword(
-                    length: len,
-                    symbols: symbols,
-                  );
-                });
-              },
-              child: const Text('Acak Ulang'),
-            ),
-            FilledButton(
-              onPressed: () {
-                setState(() => targetCtrl.text = generated);
-                Navigator.pop(ctx);
-              },
-              child: const Text('Gunakan'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _save() async {
+    final s = widget.controller.s;
     final service = _serviceCtrl.text.trim();
     if (service.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nama Layanan / Platform wajib diisi.')),
+        SnackBar(content: Text(s.serviceRequired)),
       );
       return;
     }
 
-    // Preserve `used` status for existing recovery codes
     final existingUsedMap = <String, bool>{
       if (widget.existing != null)
         for (final r in widget.existing!.recoveryCodes) r.code: r.used,
@@ -466,6 +373,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = widget.controller.s;
     final otherAccounts = widget.controller.allUnlockedAccounts
         .where((a) => a.id != widget.existing?.id)
         .toList();
@@ -477,11 +385,10 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          widget.existing == null ? 'Tambah Entri Akun' : 'Edit Entri Akun',
+          widget.existing == null ? s.addEntryTitle : s.editEntryTitle,
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Tandai Favorit',
             icon: Icon(
               _isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
               color: _isFavorite ? const Color(0xFFD99B26) : null,
@@ -492,7 +399,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             padding: const EdgeInsets.only(right: 14),
             child: FilledButton(
               onPressed: _save,
-              child: const Text('Simpan'),
+              child: Text(s.save),
             ),
           ),
         ],
@@ -511,14 +418,14 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                     .map(
                       (k) => ButtonSegment<AccountKind>(
                         value: k,
-                        label: Text(k.label),
+                        label: Text(s.kindLabel(k)),
                       ),
                     )
                     .toList(),
                 selected: <AccountKind>{_kind},
-                onSelectionChanged: (s) {
+                onSelectionChanged: (sel) {
                   setState(() {
-                    _kind = s.first;
+                    _kind = sel.first;
                     if (_kind == AccountKind.apiKey) {
                       _category = AccountCategory.developer;
                     } else if (_kind == AccountKind.finance) {
@@ -555,7 +462,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            'Ubah Logo',
+                            s.changeLogo,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -574,8 +481,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                             onChanged: (_) => _onServiceOrUrlChanged(),
                             decoration: InputDecoration(
                               labelText: _kind == AccountKind.apiKey
-                                  ? 'Provider / Layanan (misal OpenAI, AWS, GitHub)'
-                                  : 'Nama Layanan / Akun (misal Google, Facebook, BCA)',
+                                  ? s.providerNameLabel
+                                  : s.serviceNameLabel,
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -584,8 +491,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                               Expanded(
                                 child: TextField(
                                   controller: _labelCtrl,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Label / Alias (misal Utama, Kerja)',
+                                  decoration: InputDecoration(
+                                    labelText: s.aliasLabel,
                                   ),
                                 ),
                               ),
@@ -593,14 +500,14 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                               Expanded(
                                 child: DropdownButtonFormField<AccountCategory>(
                                   initialValue: _category,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Kategori',
+                                  decoration: InputDecoration(
+                                    labelText: s.categorySection,
                                   ),
                                   items: AccountCategory.values
                                       .map(
                                         (c) => DropdownMenuItem<AccountCategory>(
                                           value: c,
-                                          child: Text(c.label),
+                                          child: Text(s.categoryLabel(c)),
                                         ),
                                       )
                                       .toList(),
@@ -621,22 +528,22 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
               const SizedBox(height: 20),
 
               // 3. Mode-Specific Fields
-              if (_kind == AccountKind.apiKey) ..._buildApiKeyFields(theme),
-              if (_kind == AccountKind.finance) ..._buildFinanceFields(theme),
-              if (_kind == AccountKind.general) ..._buildGeneralFields(theme),
+              if (_kind == AccountKind.apiKey) ..._buildApiKeyFields(s),
+              if (_kind == AccountKind.finance) ..._buildFinanceFields(s),
+              if (_kind == AccountKind.general) ..._buildGeneralFields(s),
 
               const SizedBox(height: 20),
 
               // 4. SSO / Linked Account Relation
-              _SectionTitle(title: 'Metode Masuk & Relasi Akun'),
+              _SectionTitle(title: s.ssoHeader),
               const SizedBox(height: 8),
               Row(
                 children: <Widget>[
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _loginMethod,
-                      decoration: const InputDecoration(
-                        labelText: 'Metode Login',
+                      decoration: InputDecoration(
+                        labelText: s.loginMethodLabel,
                       ),
                       items: const <String>[
                         'Password Sendiri',
@@ -667,13 +574,13 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                             ? _linkedAccountId
                             : null,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Terhubung ke Akun Induk',
+                        decoration: InputDecoration(
+                          labelText: s.linkedAccountLabel,
                         ),
                         items: <DropdownMenuItem<String?>>[
-                          const DropdownMenuItem<String?>(
+                          DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('Tidak ditautkan'),
+                            child: Text(s.notLinked),
                           ),
                           ...otherAccounts.map(
                             (a) => DropdownMenuItem<String?>(
@@ -695,14 +602,14 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
               const SizedBox(height: 20),
 
               // 5. 2FA TOTP & Recovery Codes
-              _SectionTitle(title: '2FA Authenticator (TOTP) & Recovery Codes'),
+              _SectionTitle(title: s.totpSection),
               const SizedBox(height: 8),
               TextField(
                 controller: _totpCtrl,
                 style: const TextStyle(fontFamily: ChenJianTheme.monoFontFamily),
-                decoration: const InputDecoration(
-                  labelText: 'Secret Key 2FA (Base32 atau otpauth://...)',
-                  hintText: 'Contoh: JBSWY3DPEHPK3PXP',
+                decoration: InputDecoration(
+                  labelText: s.totpFieldLabel,
+                  hintText: 'JBSWY3DPEHPK3PXP',
                 ),
               ),
               const SizedBox(height: 10),
@@ -714,8 +621,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                   fontFamily: ChenJianTheme.monoFontFamily,
                   fontSize: 13.5,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Backup / Recovery Codes (1 kode per baris)',
+                decoration: InputDecoration(
+                  labelText: s.recoveryFieldLabel,
                   hintText: 'xxxx-xxxx\nyyyy-yyyy',
                 ),
               ),
@@ -725,8 +632,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
               // 6. Custom Fields
               Row(
                 children: <Widget>[
-                  const Expanded(
-                    child: _SectionTitle(title: 'Kolom Tambahan (Custom Fields)'),
+                  Expanded(
+                    child: _SectionTitle(title: s.customFieldsSection),
                   ),
                   TextButton.icon(
                     onPressed: () {
@@ -741,7 +648,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                       });
                     },
                     icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Tambah Kolom'),
+                    label: Text(s.addField),
                   ),
                 ],
               ),
@@ -757,9 +664,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                         flex: 2,
                         child: TextFormField(
                           initialValue: f.label,
-                          decoration: const InputDecoration(
-                            labelText: 'Nama Kolom',
-                          ),
+                          decoration: InputDecoration(labelText: s.fieldName),
                           onChanged: (v) =>
                               _customFields[i] = _customFields[i].copyWith(label: v),
                         ),
@@ -770,13 +675,12 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
                         child: TextFormField(
                           initialValue: f.value,
                           obscureText: f.isHidden,
-                          decoration: const InputDecoration(labelText: 'Isi'),
+                          decoration: InputDecoration(labelText: s.fieldValue),
                           onChanged: (v) =>
                               _customFields[i] = _customFields[i].copyWith(value: v),
                         ),
                       ),
                       IconButton(
-                        tooltip: f.isHidden ? 'Tampilkan Teks' : 'Jadikan Rahasia',
                         icon: Icon(
                           f.isHidden
                               ? Icons.lock_rounded
@@ -804,14 +708,14 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
               const SizedBox(height: 16),
 
               // 7. Notes
-              const _SectionTitle(title: 'Catatan Khusus Akun'),
+              _SectionTitle(title: s.accountNotesSection),
               const SizedBox(height: 8),
               TextField(
                 controller: _notesCtrl,
-                maxLines: 4,
+                maxLines: 3,
                 minLines: 2,
-                decoration: const InputDecoration(
-                  hintText: 'Pertanyaan keamanan, cabang bank, atau info pemulihan...',
+                decoration: InputDecoration(
+                  hintText: s.accountNotesSection,
                 ),
               ),
             ],
@@ -821,9 +725,9 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
     );
   }
 
-  List<Widget> _buildGeneralFields(ThemeData theme) {
+  List<Widget> _buildGeneralFields(AppStrings s) {
     return <Widget>[
-      const _SectionTitle(title: 'Kredensial Login'),
+      _SectionTitle(title: s.credentialsHeader),
       const SizedBox(height: 8),
       Row(
         children: <Widget>[
@@ -850,7 +754,9 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             child: TextField(
               controller: _phoneCtrl,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Nomor HP Terdaftar'),
+              decoration: InputDecoration(
+                labelText: s.isEn ? 'Phone' : 'Nomor HP',
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -866,13 +772,13 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
       const SizedBox(height: 10),
       _buildPasswordInput(),
       const SizedBox(height: 10),
-      _buildPinInput(label: 'PIN Keamanan (Opsional)'),
+      _buildPinInput(label: 'PIN'),
     ];
   }
 
-  List<Widget> _buildFinanceFields(ThemeData theme) {
+  List<Widget> _buildFinanceFields(AppStrings s) {
     return <Widget>[
-      const _SectionTitle(title: 'Data Rekening / E-Wallet & PIN Transaksi'),
+      _SectionTitle(title: s.financeHeader),
       const SizedBox(height: 8),
       Row(
         children: <Widget>[
@@ -881,8 +787,8 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             child: TextField(
               controller: _accountNumCtrl,
               style: const TextStyle(fontFamily: ChenJianTheme.monoFontFamily),
-              decoration: const InputDecoration(
-                labelText: 'Nomor Rekening / Kartu / No. E-Wallet',
+              decoration: InputDecoration(
+                labelText: s.isEn ? 'Account / Card No.' : 'Nomor Rekening / E-Wallet',
               ),
             ),
           ),
@@ -890,9 +796,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
           Expanded(
             child: TextField(
               controller: _cardExpCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Masa Berlaku (MM/YY)',
-              ),
+              decoration: const InputDecoration(labelText: 'MM/YY'),
             ),
           ),
         ],
@@ -903,33 +807,35 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
           Expanded(
             child: TextField(
               controller: _usernameCtrl,
-              decoration: const InputDecoration(labelText: 'User ID / Nama Nasabah'),
+              decoration: const InputDecoration(labelText: 'User ID'),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
               controller: _phoneCtrl,
-              decoration: const InputDecoration(labelText: 'No. HP M-Banking'),
+              decoration: InputDecoration(
+                labelText: s.isEn ? 'Phone' : 'No. HP',
+              ),
             ),
           ),
         ],
       ),
       const SizedBox(height: 10),
-      _buildPasswordInput(label: 'Password Login Aplikasi'),
+      _buildPasswordInput(label: 'Password'),
       const SizedBox(height: 10),
-      _buildPinInput(label: 'PIN Transaksi / M-PIN (6 Digit)'),
+      _buildPinInput(label: 'PIN (6 Digit)'),
     ];
   }
 
-  List<Widget> _buildApiKeyFields(ThemeData theme) {
+  List<Widget> _buildApiKeyFields(AppStrings s) {
     final expLabel = _expiresAtMs == null
-        ? 'Tidak ada batas waktu'
+        ? (s.isEn ? 'No expiry' : 'Tanpa batas')
         : DateFormat('dd MMM yyyy')
             .format(DateTime.fromMillisecondsSinceEpoch(_expiresAtMs!));
 
     return <Widget>[
-      const _SectionTitle(title: 'Kredensial Developer — API Key & Secret Key'),
+      _SectionTitle(title: s.apiHeader),
       const SizedBox(height: 8),
       Row(
         children: <Widget>[
@@ -937,16 +843,14 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             flex: 2,
             child: TextField(
               controller: _projectCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nama Project / Aplikasi',
-              ),
+              decoration: const InputDecoration(labelText: 'Project'),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: DropdownButtonFormField<String>(
               initialValue: _environment,
-              decoration: const InputDecoration(labelText: 'Environment'),
+              decoration: const InputDecoration(labelText: 'Env'),
               items: const <String>['Production', 'Staging', 'Development']
                   .map((e) => DropdownMenuItem<String>(value: e, child: Text(e)))
                   .toList(),
@@ -961,9 +865,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
       TextField(
         controller: _apiKeyCtrl,
         style: const TextStyle(fontFamily: ChenJianTheme.monoFontFamily),
-        decoration: const InputDecoration(
-          labelText: 'API Key / Public Key / Client ID',
-        ),
+        decoration: const InputDecoration(labelText: 'API Key / Public Key'),
       ),
       const SizedBox(height: 10),
       TextField(
@@ -976,9 +878,17 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               IconButton(
-                tooltip: 'Generate Token Acak',
-                icon: const Icon(Icons.casino_outlined, size: 19),
-                onPressed: () => _openPasswordGenerator(_secretKeyCtrl),
+                tooltip: s.isEn ? 'Auto-generate' : 'Buat Otomatis',
+                icon: const Icon(Icons.auto_awesome_rounded, size: 19),
+                onPressed: () {
+                  setState(() {
+                    _secretKeyCtrl.text = CryptoService.generatePassword(
+                      length: 24,
+                      symbols: false,
+                    );
+                    _showSecretKey = true;
+                  });
+                },
               ),
               IconButton(
                 icon: Icon(
@@ -1001,9 +911,7 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
             child: TextField(
               controller: _urlCtrl,
               onChanged: (_) => _onServiceOrUrlChanged(),
-              decoration: const InputDecoration(
-                labelText: 'Base URL / Endpoint / Console URL',
-              ),
+              decoration: const InputDecoration(labelText: 'URL / Endpoint'),
             ),
           ),
           const SizedBox(width: 10),
@@ -1027,7 +935,6 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
           ),
           if (_expiresAtMs != null)
             IconButton(
-              tooltip: 'Hapus tanggal expired',
               icon: const Icon(Icons.clear_rounded, size: 17),
               onPressed: () => setState(() => _expiresAtMs = null),
             ),
@@ -1047,9 +954,16 @@ class _AccountFormScreenState extends State<_AccountFormScreen> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             IconButton(
-              tooltip: 'Buat Password Kuat',
-              icon: const Icon(Icons.casino_outlined, size: 19),
-              onPressed: () => _openPasswordGenerator(_passwordCtrl),
+              icon: const Icon(Icons.auto_awesome_rounded, size: 19),
+              onPressed: () {
+                setState(() {
+                  _passwordCtrl.text = CryptoService.generatePassword(
+                    length: 20,
+                    symbols: true,
+                  );
+                  _showPassword = true;
+                });
+              },
             ),
             IconButton(
               icon: Icon(

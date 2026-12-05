@@ -20,6 +20,13 @@ class SettingsWorkspace extends StatefulWidget {
 
 class _SettingsWorkspaceState extends State<SettingsWorkspace> {
   bool _busyAuth = false;
+  late String _quickPassword;
+
+  @override
+  void initState() {
+    super.initState();
+    _quickPassword = CryptoService.generatePassword(length: 20, symbols: true);
+  }
 
   Future<void> _handleConnectGoogle() async {
     setState(() => _busyAuth = true);
@@ -27,14 +34,12 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
       final email = await widget.controller.connectGoogleDrive();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Terhubung ke Google Drive ($email) & tersinkronisasi.'),
-        ),
+        SnackBar(content: Text('${widget.controller.s.connectedLabel}: $email')),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menghubungkan Google Drive: $e')),
+        SnackBar(content: Text('$e')),
       );
     } finally {
       if (mounted) setState(() => _busyAuth = false);
@@ -46,13 +51,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
       await widget.controller.syncNow(silent: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sinkronisasi Google Drive selesai.')),
+        SnackBar(content: Text(widget.controller.s.syncActive)),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Sinkronisasi gagal: $e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -61,22 +64,18 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
       final bytes = widget.controller.exportPortableBackupBytes();
       final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
       final savedUri = await FilePicker.saveFile(
-        dialogTitle: 'Simpan Backup Terenkripsi ChenJian',
+        dialogTitle: widget.controller.s.exportBackup,
         fileName: 'chenjian_backup_$stamp.cjvault',
         bytes: bytes,
       );
       if (savedUri != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('File backup .cjvault berhasil disimpan.'),
-          ),
+          SnackBar(content: Text(widget.controller.s.backupExported)),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal mengekspor backup: $e')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
@@ -84,7 +83,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
   Future<void> _handleImportBackup() async {
     try {
       final picked = await FilePicker.pickFile(
-        dialogTitle: 'Pilih File Backup ChenJian (.cjvault / .json)',
+        dialogTitle: widget.controller.s.importBackup,
         type: FileType.any,
       );
       if (picked == null) return;
@@ -92,22 +91,17 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
       final count = await widget.controller.importPortableBackupBytes(bytes);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Pemulihan selesai: $count entri baru/terbaru digabungkan.',
-          ),
-        ),
+        SnackBar(content: Text(widget.controller.s.backupImported(count))),
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('File backup tidak valid: $e')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
 
   Future<void> _showChangePinDialog() async {
+    final s = widget.controller.s;
     final oldCtrl = TextEditingController();
     final newCtrl = TextEditingController();
     final confirmCtrl = TextEditingController();
@@ -117,34 +111,32 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Ubah Master PIN / Password'),
+          title: Text(s.changeMasterPin),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
+            constraints: const BoxConstraints(maxWidth: 360),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 TextField(
                   controller: oldCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Master PIN / Password Saat Ini',
+                  decoration: InputDecoration(
+                    labelText: s.isEn ? 'Current Master PIN' : 'Master PIN Lama',
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: newCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Master PIN / Password Baru',
+                  decoration: InputDecoration(
+                    labelText: s.isEn ? 'New Master PIN' : 'Master PIN Baru',
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: confirmCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Ulangi PIN / Password Baru',
-                  ),
+                  decoration: InputDecoration(labelText: s.confirmPinLabel),
                 ),
                 if (err != null) ...<Widget>[
                   const SizedBox(height: 10),
@@ -162,16 +154,16 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: () async {
                 if (newCtrl.text.trim().length < 4) {
-                  setModal(() => err = 'Minimal 4 karakter.');
+                  setModal(() => err = s.pinTooShort);
                   return;
                 }
                 if (newCtrl.text.trim() != confirmCtrl.text.trim()) {
-                  setModal(() => err = 'Konfirmasi tidak cocok.');
+                  setModal(() => err = s.pinMismatch);
                   return;
                 }
                 final ok = await widget.controller.changeMasterSecret(
@@ -179,128 +171,12 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                   newSecret: newCtrl.text.trim(),
                 );
                 if (!ok) {
-                  setModal(() => err = 'Master PIN / Password lama salah.');
+                  setModal(() => err = s.pinWrong);
                   return;
                 }
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Master PIN / Password berhasil diperbarui.'),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Perbarui'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showQuickPasswordGenerator() {
-    int len = 24;
-    bool sym = true;
-    String generated = CryptoService.generatePassword(length: len, symbols: sym);
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Generator Password & Secret Key'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: SelectableText(
-                    generated,
-                    style: const TextStyle(
-                      fontFamily: ChenJianTheme.monoFontFamily,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Text('Panjang: $len'),
-                    Expanded(
-                      child: Slider(
-                        min: 8,
-                        max: 64,
-                        divisions: 56,
-                        value: len.toDouble(),
-                        onChanged: (v) {
-                          setModal(() {
-                            len = v.round();
-                            generated = CryptoService.generatePassword(
-                              length: len,
-                              symbols: sym,
-                            );
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Gunakan Simbol Khusus'),
-                  value: sym,
-                  onChanged: (v) {
-                    setModal(() {
-                      sym = v;
-                      generated = CryptoService.generatePassword(
-                        length: len,
-                        symbols: sym,
-                      );
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () {
-                setModal(() {
-                  generated = CryptoService.generatePassword(
-                    length: len,
-                    symbols: sym,
-                  );
-                });
-              },
-              child: const Text('Acak Lagi'),
-            ),
-            FilledButton.icon(
-              onPressed: () async {
-                await PlatformSecurity.copySensitive(
-                  generated,
-                  label: 'Generated Secret',
-                );
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Teks disalin (otomatis bersih 30 detik).'),
-                    ),
-                  );
-                }
               },
-              icon: const Icon(Icons.copy_rounded, size: 16),
-              label: const Text('Salin'),
+              child: Text(s.save),
             ),
           ],
         ),
@@ -312,10 +188,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = widget.controller;
+    final s = c.s;
     final syncTimeStr = c.lastSyncedAtMs != null
-        ? DateFormat('dd MMM yyyy, HH:mm:ss')
+        ? DateFormat('dd MMM yyyy, HH:mm')
             .format(DateTime.fromMillisecondsSinceEpoch(c.lastSyncedAtMs!))
-        : 'Belum pernah disinkronkan';
+        : s.neverSynced;
 
     return Scaffold(
       body: SafeArea(
@@ -326,42 +203,110 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 48),
               children: <Widget>[
-                // Brand Identity Card
+                // Minimal Header (no tagline fluff)
                 Row(
                   children: <Widget>[
-                    const ChenJianLogo(size: 52, showWordmark: true),
+                    const ChenJianLogo(size: 46, showWordmark: true),
                     const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'ChenJian — Setelan & Sinkronisasi',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
-                          Text(
-                            'Menata catatan harian & kredensial mandiri (Android & Windows)',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      s.settingsTitle,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
                       ),
                     ),
                   ],
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
-                // 1. Google Drive E2EE Auto-Sync Section
+                // 1. Appearance & Language
                 _SettingsCard(
-                  title: 'Sinkronisasi Otomatis Google Drive (Zero-Knowledge E2EE)',
-                  subtitle:
-                      'Menyimpan paket terenkripsi di ruang tersembunyi appDataFolder Google Drive milikmu agar PC Windows dan HP Android selalu sinkron.',
+                  title: s.appearanceSection,
+                  children: <Widget>[
+                    Text(
+                      s.languageLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const <ButtonSegment<String>>[
+                        ButtonSegment<String>(
+                          value: 'id',
+                          label: Text('Indonesia'),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'en',
+                          label: Text('English'),
+                        ),
+                      ],
+                      selected: <String>{c.localeCode},
+                      onSelectionChanged: (sel) => c.setLocaleCode(sel.first),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      s.themeLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<ThemeMode>(
+                      showSelectedIcon: false,
+                      segments: <ButtonSegment<ThemeMode>>[
+                        ButtonSegment<ThemeMode>(
+                          value: ThemeMode.system,
+                          label: Text(s.themeSystem),
+                        ),
+                        ButtonSegment<ThemeMode>(
+                          value: ThemeMode.light,
+                          label: Text(s.themeLight),
+                        ),
+                        ButtonSegment<ThemeMode>(
+                          value: ThemeMode.dark,
+                          label: Text(s.themeDark),
+                        ),
+                      ],
+                      selected: <ThemeMode>{c.themeMode},
+                      onSelectionChanged: (sel) => c.setThemeMode(sel.first),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        s.autoSortChecklistLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      value: c.autoSortChecklist,
+                      onChanged: c.setAutoSortChecklist,
+                    ),
+                    if (c.folders.isNotEmpty) ...<Widget>[
+                      const Divider(height: 18),
+                      Text(
+                        s.manageFoldersLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: c.folders.map((folder) {
+                          return InputChip(
+                            label: Text(folder),
+                            onDeleted: folder == 'Umum'
+                                ? null
+                                : () => c.removeFolder(folder),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                // 2. Google Drive E2EE Auto-Sync
+                _SettingsCard(
+                  title: s.syncSection,
                   children: <Widget>[
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -375,65 +320,51 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                       ),
                       title: Text(
                         c.isGoogleConnected
-                            ? 'Terhubung: ${c.connectedGoogleEmail}'
-                            : 'Belum terhubung ke Google Drive',
+                            ? c.connectedGoogleEmail!
+                            : s.notConnectedLabel,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: Text('Sinkron terakhir: $syncTimeStr'),
+                      subtitle: Text('${s.lastSyncLabel}: $syncTimeStr'),
                       trailing: c.isGoogleConnected
                           ? OutlinedButton(
                               onPressed: c.disconnectGoogleDrive,
-                              child: const Text('Putuskan'),
+                              child: Text(s.disconnectBtn),
                             )
-                          : FilledButton.icon(
+                          : FilledButton(
                               onPressed: _busyAuth ? null : _handleConnectGoogle,
-                              icon: const Icon(Icons.login_rounded, size: 17),
-                              label: Text(
-                                _busyAuth ? 'Menghubungkan...' : 'Hubungkan',
+                              child: Text(
+                                _busyAuth ? s.connectingBtn : s.connectBtn,
                               ),
                             ),
                     ),
                     if (c.isGoogleConnected) ...<Widget>[
-                      const Divider(height: 16),
+                      const Divider(height: 12),
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Sinkronisasi Otomatis saat Ada Perubahan',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text(
-                          'Menggabungkan perubahan catatan & akun antar-perangkat via HLC tanpa saling menimpa.',
+                        title: Text(
+                          s.autoSyncLabel,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         value: c.autoSyncEnabled,
                         onChanged: c.setAutoSyncEnabled,
                       ),
                       const SizedBox(height: 6),
-                      Row(
-                        children: <Widget>[
-                          FilledButton.icon(
-                            onPressed: c.isSyncing ? null : _handleSyncNow,
-                            icon: c.isSyncing
-                                ? const SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.sync_rounded, size: 18),
-                            label: Text(
-                              c.isSyncing
-                                  ? 'Menyinkronkan...'
-                                  : 'Sinkronkan Sekarang',
-                            ),
-                          ),
-                        ],
+                      FilledButton.icon(
+                        onPressed: c.isSyncing ? null : _handleSyncNow,
+                        icon: c.isSyncing
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 18),
+                        label: Text(c.isSyncing ? s.syncSyncing : s.syncNowBtn),
                       ),
                     ],
                     if (c.lastSyncError != null) ...<Widget>[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Text(
-                        'Info sinkronisasi terakhir: ${c.lastSyncError}',
+                        c.lastSyncError!,
                         style: TextStyle(
                           fontSize: 12,
                           color: theme.colorScheme.error,
@@ -443,13 +374,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                   ],
                 ),
 
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
-                // 2. Portable Backup File (.cjvault)
+                // 3. Portable Backup File (.cjvault)
                 _SettingsCard(
-                  title: 'Cadangan File Mandiri (.cjvault)',
-                  subtitle:
-                      'Simpan seluruh catatan dan brankas akun terenkripsi ke 1 file lokal untuk arsip cadangan atau pindah perangkat manual.',
+                  title: s.backupSection,
                   children: <Widget>[
                     Wrap(
                       spacing: 10,
@@ -458,49 +387,49 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                         FilledButton.icon(
                           onPressed: _handleExportBackup,
                           icon: const Icon(Icons.download_rounded, size: 18),
-                          label: const Text('Ekspor File .cjvault'),
+                          label: Text(s.exportBackup),
                         ),
                         OutlinedButton.icon(
                           onPressed: _handleImportBackup,
                           icon: const Icon(Icons.upload_file_rounded, size: 18),
-                          label: const Text('Impor / Gabungkan .cjvault'),
+                          label: Text(s.importBackup),
                         ),
                       ],
                     ),
                   ],
                 ),
 
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
-                // 3. Vault Security & Tools
+                // 4. Security & Instant 1-Row Password Generator
                 _SettingsCard(
-                  title: 'Keamanan Ruang Akun & Alat Kriptografi',
+                  title: s.securitySection,
                   children: <Widget>[
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Kunci Otomatis Saat Aplikasi di Background',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                      title: Text(
+                        s.autoLockLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       trailing: DropdownButton<int>(
                         value: c.autoLockSeconds,
                         underline: const SizedBox.shrink(),
-                        items: const <DropdownMenuItem<int>>[
+                        items: <DropdownMenuItem<int>>[
                           DropdownMenuItem<int>(
                             value: 0,
-                            child: Text('Langsung'),
+                            child: Text(s.immediate),
                           ),
                           DropdownMenuItem<int>(
                             value: 30,
-                            child: Text('30 Detik'),
+                            child: Text(s.secondsLabel(30)),
                           ),
                           DropdownMenuItem<int>(
                             value: 60,
-                            child: Text('1 Menit'),
+                            child: Text(s.minutesLabel(1)),
                           ),
                           DropdownMenuItem<int>(
                             value: 300,
-                            child: Text('5 Menit'),
+                            child: Text(s.minutesLabel(5)),
                           ),
                         ],
                         onChanged: (v) {
@@ -511,12 +440,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                     if (c.isVaultInitialized && c.canUseBiometrics)
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Buka Cepat dengan Sidik Jari / Windows Hello',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text(
-                          'Memerlukan Ruang Akun dalam kondisi terbuka saat diaktifkan.',
+                        title: Text(
+                          s.enableBiometric,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         value: c.biometricUnlockEnabled,
                         onChanged: (val) async {
@@ -527,84 +453,80 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                           await c.setBiometricEnabled(val);
                         },
                       ),
-                    const Divider(height: 18),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: <Widget>[
-                        if (c.isVaultInitialized)
-                          OutlinedButton.icon(
-                            onPressed: _showChangePinDialog,
-                            icon: const Icon(Icons.password_rounded, size: 18),
-                            label: const Text('Ubah Master PIN / Password'),
-                          ),
-                        OutlinedButton.icon(
-                          onPressed: _showQuickPasswordGenerator,
-                          icon: const Icon(Icons.casino_outlined, size: 18),
-                          label: const Text('Generator Password & Secret'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-
-                // 4. Theme & Note Preferences
-                _SettingsCard(
-                  title: 'Tampilan & Preferensi Catatan',
-                  children: <Widget>[
-                    const Text(
-                      'Tema Warna',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<ThemeMode>(
-                      showSelectedIcon: false,
-                      segments: const <ButtonSegment<ThemeMode>>[
-                        ButtonSegment<ThemeMode>(
-                          value: ThemeMode.system,
-                          label: Text('Sistem'),
-                        ),
-                        ButtonSegment<ThemeMode>(
-                          value: ThemeMode.light,
-                          label: Text('Kertas Jian'),
-                        ),
-                        ButtonSegment<ThemeMode>(
-                          value: ThemeMode.dark,
-                          label: Text('Malam Tinta'),
-                        ),
-                      ],
-                      selected: <ThemeMode>{c.themeMode},
-                      onSelectionChanged: (s) => c.setThemeMode(s.first),
-                    ),
-                    const SizedBox(height: 12),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Pindahkan Item Checklist Selesai ke Bawah Otomatis',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                    if (c.isVaultInitialized) ...<Widget>[
+                      const SizedBox(height: 6),
+                      OutlinedButton.icon(
+                        onPressed: _showChangePinDialog,
+                        icon: const Icon(Icons.password_rounded, size: 18),
+                        label: Text(s.changeMasterPin),
                       ),
-                      value: c.autoSortChecklist,
-                      onChanged: c.setAutoSortChecklist,
-                    ),
-                    const Divider(height: 18),
-                    const Text(
-                      'Kelola Folder Catatan',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ],
+                    const Divider(height: 20),
+                    Text(
+                      s.quickPasswordGen,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: c.folders.map((folder) {
-                        return InputChip(
-                          label: Text(folder),
-                          onDeleted: folder == 'Umum'
-                              ? null
-                              : () => c.removeFolder(folder),
-                        );
-                      }).toList(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: theme.colorScheme.outline),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: SelectableText(
+                              _quickPassword,
+                              style: const TextStyle(
+                                fontFamily: ChenJianTheme.monoFontFamily,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            onPressed: () {
+                              setState(() {
+                                _quickPassword = CryptoService.generatePassword(
+                                  length: 20,
+                                  symbols: true,
+                                );
+                              });
+                            },
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.copy_rounded,
+                              size: 18,
+                              color: theme.colorScheme.primary,
+                            ),
+                            onPressed: () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              await PlatformSecurity.copySensitive(
+                                _quickPassword,
+                                label: 'Password',
+                              );
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      s.copiedSecretToast('Password'),
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -620,19 +542,17 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
 class _SettingsCard extends StatelessWidget {
   const _SettingsCard({
     required this.title,
-    this.subtitle,
     required this.children,
   });
 
   final String title;
-  final String? subtitle;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
@@ -649,18 +569,7 @@ class _SettingsCard extends StatelessWidget {
               letterSpacing: -0.2,
             ),
           ),
-          if (subtitle != null) ...<Widget>[
-            const SizedBox(height: 4),
-            Text(
-              subtitle!,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ...children,
         ],
       ),

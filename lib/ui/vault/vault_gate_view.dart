@@ -12,7 +12,7 @@ Future<bool> showVaultUnlockDialog(
     context: context,
     builder: (ctx) => Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 400),
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: VaultGateView(
@@ -60,14 +60,15 @@ class _VaultGateViewState extends State<VaultGateView> {
   }
 
   Future<void> _submitSetup() async {
+    final s = widget.controller.s;
     final pin = _pinCtrl.text.trim();
     final confirm = _confirmCtrl.text.trim();
     if (pin.length < 4) {
-      setState(() => _errorText = 'Master PIN / Password minimal 4 karakter.');
+      setState(() => _errorText = s.pinTooShort);
       return;
     }
     if (pin != confirm) {
-      setState(() => _errorText = 'Konfirmasi PIN / Password tidak sama.');
+      setState(() => _errorText = s.pinMismatch);
       return;
     }
 
@@ -85,9 +86,10 @@ class _VaultGateViewState extends State<VaultGateView> {
   }
 
   Future<void> _submitUnlock() async {
+    final s = widget.controller.s;
     final pin = _pinCtrl.text.trim();
     if (pin.isEmpty) {
-      setState(() => _errorText = 'Masukkan Master PIN / Password.');
+      setState(() => _errorText = s.pinEmpty);
       return;
     }
     setState(() {
@@ -98,7 +100,7 @@ class _VaultGateViewState extends State<VaultGateView> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      if (!ok) _errorText = 'Master PIN / Password salah.';
+      if (!ok) _errorText = s.pinWrong;
     });
     if (ok) {
       _pinCtrl.clear();
@@ -123,6 +125,7 @@ class _VaultGateViewState extends State<VaultGateView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = widget.controller;
+    final s = c.s;
     final isSetup = !c.isVaultInitialized;
 
     final content = Column(
@@ -152,26 +155,25 @@ class _VaultGateViewState extends State<VaultGateView> {
         ),
         const SizedBox(height: 16),
         Text(
-          isSetup ? 'Siapkan Ruang Akun Mandiri' : 'Ruang Akun Terkunci',
+          isSetup ? s.setupVaultTitle : s.lockedVaultTitle,
           textAlign: TextAlign.center,
           style: theme.textTheme.titleLarge?.copyWith(
             fontWeight: FontWeight.w700,
             letterSpacing: -0.4,
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          isSetup
-              ? 'Buat Master PIN atau Password utama. Seluruh akun, PIN bank, dan API/Secret Key dienkripsi AES-256-GCM secara lokal maupun saat sinkronisasi Google Drive.'
-              : 'Tersimpan ${c.totalVaultCount} kredensial terenkripsi. Buka kunci untuk melihat atau menyalin data.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13.5,
-            height: 1.45,
-            color: theme.colorScheme.onSurfaceVariant,
+        if (!isSetup) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            s.savedCountLabel(c.totalVaultCount),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-        ),
-        const SizedBox(height: 22),
+        ],
+        const SizedBox(height: 20),
 
         TextField(
           controller: _pinCtrl,
@@ -179,7 +181,7 @@ class _VaultGateViewState extends State<VaultGateView> {
           autofocus: true,
           onSubmitted: (_) => isSetup ? _submitSetup() : _submitUnlock(),
           decoration: InputDecoration(
-            labelText: 'Master PIN / Password',
+            labelText: s.masterPinLabel,
             prefixIcon: const Icon(Icons.key_rounded, size: 19),
             suffixIcon: IconButton(
               icon: Icon(
@@ -199,18 +201,18 @@ class _VaultGateViewState extends State<VaultGateView> {
             controller: _confirmCtrl,
             obscureText: _obscure,
             onSubmitted: (_) => _submitSetup(),
-            decoration: const InputDecoration(
-              labelText: 'Ulangi Master PIN / Password',
-              prefixIcon: Icon(Icons.verified_user_outlined, size: 19),
+            decoration: InputDecoration(
+              labelText: s.confirmPinLabel,
+              prefixIcon: const Icon(Icons.verified_user_outlined, size: 19),
             ),
           ),
           if (c.canUseBiometrics) ...<Widget>[
             const SizedBox(height: 10),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Aktifkan Sidik Jari / Windows Hello',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              title: Text(
+                s.enableBiometric,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
               value: _enableBio,
               onChanged: (v) => setState(() => _enableBio = v),
@@ -235,11 +237,7 @@ class _VaultGateViewState extends State<VaultGateView> {
 
         FilledButton(
           onPressed: _busy ? null : (isSetup ? _submitSetup : _submitUnlock),
-          child: Text(
-            _busy
-                ? 'Memproses Enkripsi...'
-                : (isSetup ? 'Aktifkan Ruang Akun' : 'Buka Ruang Akun'),
-          ),
+          child: Text(isSetup ? s.activateVault : s.unlockVault),
         ),
 
         if (!isSetup && c.biometricUnlockEnabled && c.canUseBiometrics) ...<Widget>[
@@ -247,7 +245,7 @@ class _VaultGateViewState extends State<VaultGateView> {
           OutlinedButton.icon(
             onPressed: _busy ? null : _tryBiometric,
             icon: const Icon(Icons.fingerprint_rounded, size: 19),
-            label: const Text('Buka dengan Biometrik / Windows Hello'),
+            label: Text(s.unlockBiometric),
           ),
         ],
 
@@ -255,7 +253,7 @@ class _VaultGateViewState extends State<VaultGateView> {
           const SizedBox(height: 8),
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
         ],
       ],
@@ -267,9 +265,9 @@ class _VaultGateViewState extends State<VaultGateView> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: const BoxConstraints(maxWidth: 400),
           child: Container(
-            padding: const EdgeInsets.all(26),
+            padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
               borderRadius: BorderRadius.circular(14),

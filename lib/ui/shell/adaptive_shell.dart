@@ -93,10 +93,10 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                     selectedIndex: c.activeTabIndex,
                     onDestinationSelected: c.setActiveTab,
                     destinations: <Widget>[
-                      const NavigationDestination(
-                        icon: Icon(Icons.description_outlined),
-                        selectedIcon: Icon(Icons.description_rounded),
-                        label: 'Catatan',
+                      NavigationDestination(
+                        icon: const Icon(Icons.description_outlined),
+                        selectedIcon: const Icon(Icons.description_rounded),
+                        label: c.s.navNotes,
                       ),
                       NavigationDestination(
                         icon: Icon(
@@ -109,12 +109,12 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                               ? Icons.lock_open_rounded
                               : Icons.shield_rounded,
                         ),
-                        label: 'Akun',
+                        label: c.s.navAccounts,
                       ),
-                      const NavigationDestination(
-                        icon: Icon(Icons.tune_rounded),
-                        selectedIcon: Icon(Icons.tune_rounded),
-                        label: 'Setelan',
+                      NavigationDestination(
+                        icon: const Icon(Icons.tune_rounded),
+                        selectedIcon: const Icon(Icons.tune_rounded),
+                        label: c.s.navSettings,
                       ),
                     ],
                   ),
@@ -169,7 +169,7 @@ class _AdaptiveShellState extends State<AdaptiveShell>
 
                         _SidebarNavTile(
                           icon: Icons.description_outlined,
-                          label: 'Catatan',
+                          label: c.s.navNotes,
                           selected: c.activeTabIndex == 0,
                           onTap: () => c.setActiveTab(0),
                         ),
@@ -178,7 +178,7 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                           icon: c.isVaultUnlocked
                               ? Icons.lock_open_rounded
                               : Icons.shield_outlined,
-                          label: 'Ruang Akun',
+                          label: c.s.navAccountsFull,
                           trailingText: c.totalVaultCount > 0
                               ? '${c.totalVaultCount}'
                               : null,
@@ -188,7 +188,7 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                         const SizedBox(height: 4),
                         _SidebarNavTile(
                           icon: Icons.tune_rounded,
-                          label: 'Setelan & Sync',
+                          label: c.s.navSettings,
                           selected: c.activeTabIndex == 2,
                           onTap: () => c.setActiveTab(2),
                         ),
@@ -236,10 +236,10 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                                 Expanded(
                                   child: Text(
                                     c.isSyncing
-                                        ? 'Menyinkronkan...'
+                                        ? c.s.syncSyncing
                                         : (c.isGoogleConnected
-                                            ? 'Drive Sync Aktif'
-                                            : 'Offline Lokal'),
+                                            ? c.s.syncActive
+                                            : c.s.syncOffline),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(

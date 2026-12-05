@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/platform_security.dart';
 import '../../models/account_model.dart';
 import '../../state/app_controller.dart';
+import '../theme/chenjian_theme.dart';
 import '../widgets/brand_avatar.dart';
+import '../widgets/chenjian_logo.dart';
 import 'account_detail_pane.dart';
 import 'account_form_dialog.dart';
 import 'vault_gate_view.dart';
@@ -24,6 +27,7 @@ class AccountsWorkspace extends StatefulWidget {
 
 class _AccountsWorkspaceState extends State<AccountsWorkspace> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _revealedAccountIds = <String>{};
 
   @override
   void dispose() {
@@ -61,16 +65,173 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$label disalin (otomatis bersih 30 detik).'),
+        content: Text(widget.controller.s.copiedSecretToast(label)),
       ),
     );
+  }
+
+  void _toggleInlineReveal(String id) {
+    setState(() {
+      if (_revealedAccountIds.contains(id)) {
+        _revealedAccountIds.remove(id);
+      } else {
+        _revealedAccountIds.add(id);
+      }
+    });
+  }
+
+  bool get _hasActiveFilters {
+    final c = widget.controller;
+    return c.onlyFavoriteAccounts ||
+        c.selectedAccountKind != null ||
+        c.selectedAccountCategory != null;
+  }
+
+  void _openFilterSheet() {
+    final c = widget.controller;
+
+    Widget buildBody(BuildContext ctx, StateSetter setModal) {
+      final s = c.s;
+      final theme = Theme.of(ctx);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Text(
+                  s.filterAccountsTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                if (_hasActiveFilters)
+                  TextButton(
+                    onPressed: () {
+                      c.setAccountFilters(
+                        clearCategory: true,
+                        clearKind: true,
+                        onlyFavorites: false,
+                      );
+                      setModal(() {});
+                    },
+                    child: Text(s.reset),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                s.favoritesOnly,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              value: c.onlyFavoriteAccounts,
+              onChanged: (v) {
+                c.setAccountFilters(onlyFavorites: v);
+                setModal(() {});
+              },
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s.accountTypeSection,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AccountKind.values.map((kind) {
+                final selected = c.selectedAccountKind == kind;
+                return ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(s.kindLabel(kind)),
+                  selected: selected,
+                  onSelected: (_) {
+                    c.setAccountFilters(
+                      kind: selected ? null : kind,
+                      clearKind: selected,
+                    );
+                    setModal(() {});
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              s.categorySection,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AccountCategory.values.map((cat) {
+                final selected = c.selectedAccountCategory == cat;
+                return ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(s.categoryLabel(cat)),
+                  selected: selected,
+                  onSelected: (_) {
+                    c.setAccountFilters(
+                      category: selected ? null : cat,
+                      clearCategory: selected,
+                    );
+                    setModal(() {});
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.done),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (widget.isDesktopSplit) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: StatefulBuilder(builder: buildBody),
+          ),
+        ),
+      );
+    } else {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(child: StatefulBuilder(builder: buildBody)),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final s = c.s;
 
     if (!c.isVaultInitialized || !c.isVaultUnlocked) {
+      _revealedAccountIds.clear();
       return Scaffold(
         body: SafeArea(child: VaultGateView(controller: c)),
       );
@@ -91,7 +252,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
           ),
           onPressed: () => showAccountFormDialog(context, controller: c),
           icon: const Icon(Icons.add_rounded, size: 20),
-          label: const Text('Tambah Akun'),
+          label: Text(s.addAccount),
         ),
       );
     }
@@ -125,6 +286,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
   Widget _buildEmptyAccountPlaceholder(BuildContext context) {
     final theme = Theme.of(context);
     final c = widget.controller;
+    final s = c.s;
 
     return Center(
       child: Padding(
@@ -139,7 +301,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Pilih akun di sebelah kiri atau tambah entri baru',
+              s.selectAccountPrompt,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 18),
@@ -155,7 +317,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                     initialKind: AccountKind.general,
                   ),
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                  label: const Text('Akun Umum'),
+                  label: Text(s.kindLabel(AccountKind.general)),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => showAccountFormDialog(
@@ -164,7 +326,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                     initialKind: AccountKind.finance,
                   ),
                   icon: const Icon(Icons.account_balance_outlined, size: 18),
-                  label: const Text('Bank / E-Wallet'),
+                  label: Text(s.kindLabel(AccountKind.finance)),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => showAccountFormDialog(
@@ -173,7 +335,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                     initialKind: AccountKind.apiKey,
                   ),
                   icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                  label: const Text('API & Secret Key'),
+                  label: Text(s.kindLabel(AccountKind.apiKey)),
                 ),
               ],
             ),
@@ -186,6 +348,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
   Widget _buildAccountsListColumn(BuildContext context) {
     final theme = Theme.of(context);
     final c = widget.controller;
+    final s = c.s;
     final list = c.filteredAccounts;
     final audit = c.computeSecuritySummary();
 
@@ -194,11 +357,15 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
       children: <Widget>[
         // Header
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+          padding: const EdgeInsets.fromLTRB(16, 14, 10, 8),
           child: Row(
             children: <Widget>[
+              if (!widget.isDesktopSplit) ...<Widget>[
+                const ChenJianLogo(size: 28, showWordmark: false),
+                const SizedBox(width: 10),
+              ],
               Text(
-                'Ruang Akun',
+                s.navAccountsFull,
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.5,
@@ -223,14 +390,41 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
               const Spacer(),
               if (widget.isDesktopSplit)
                 IconButton(
-                  tooltip: 'Tambah Akun / API Key',
+                  tooltip: s.addAccount,
                   icon: const Icon(Icons.add_box_outlined, size: 20),
                   onPressed: () => showAccountFormDialog(context, controller: c),
                 ),
+              Stack(
+                children: <Widget>[
+                  IconButton(
+                    tooltip: s.filter,
+                    icon: Icon(
+                      _hasActiveFilters
+                          ? Icons.filter_alt_rounded
+                          : Icons.filter_alt_outlined,
+                      size: 20,
+                      color:
+                          _hasActiveFilters ? theme.colorScheme.primary : null,
+                    ),
+                    onPressed: _openFilterSheet,
+                  ),
+                  if (_hasActiveFilters)
+                    Positioned(
+                      right: 9,
+                      top: 9,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.tertiary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               IconButton(
-                tooltip: c.groupAccountsByBrand
-                    ? 'Tampilkan Daftar Rata'
-                    : 'Kelompokkan per Logo / Layanan',
+                tooltip: c.groupAccountsByBrand ? s.flatList : s.groupByBrand,
                 icon: Icon(
                   c.groupAccountsByBrand
                       ? Icons.layers_rounded
@@ -244,9 +438,12 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                     c.setGroupAccountsByBrand(!c.groupAccountsByBrand),
               ),
               IconButton(
-                tooltip: 'Kunci Ruang Akun Sekarang',
+                tooltip: s.lockNow,
                 icon: const Icon(Icons.lock_outline_rounded, size: 20),
-                onPressed: c.lockVault,
+                onPressed: () {
+                  _revealedAccountIds.clear();
+                  c.lockVault();
+                },
               ),
             ],
           ),
@@ -259,7 +456,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
             controller: _searchCtrl,
             onChanged: c.setAccountSearchQuery,
             decoration: InputDecoration(
-              hintText: 'Cari Google, BCA, OpenAI, email, username...',
+              hintText: s.searchAccountsHint,
               prefixIcon: const Icon(Icons.search_rounded, size: 19),
               suffixIcon: c.accountSearchQuery.isNotEmpty
                   ? IconButton(
@@ -274,70 +471,48 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
           ),
         ),
 
-        const SizedBox(height: 10),
-
-        // Filter Chips (Kind + Categories)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: <Widget>[
-              _FilterChipItem(
-                label: 'Semua',
-                selected: !c.onlyFavoriteAccounts &&
-                    c.selectedAccountKind == null &&
-                    c.selectedAccountCategory == null,
-                onTap: () => c.setAccountFilters(
-                  clearCategory: true,
-                  clearKind: true,
-                  onlyFavorites: false,
-                ),
-              ),
-              _FilterChipItem(
-                label: 'Favorit',
-                selected: c.onlyFavoriteAccounts,
-                onTap: () =>
-                    c.setAccountFilters(onlyFavorites: !c.onlyFavoriteAccounts),
-              ),
-              _FilterChipItem(
-                label: 'API & Secret Key',
-                selected: c.selectedAccountKind == AccountKind.apiKey,
-                onTap: () => c.setAccountFilters(
-                  kind: c.selectedAccountKind == AccountKind.apiKey
-                      ? null
-                      : AccountKind.apiKey,
-                  clearKind: c.selectedAccountKind == AccountKind.apiKey,
-                ),
-              ),
-              _FilterChipItem(
-                label: 'Bank & E-Wallet',
-                selected: c.selectedAccountKind == AccountKind.finance,
-                onTap: () => c.setAccountFilters(
-                  kind: c.selectedAccountKind == AccountKind.finance
-                      ? null
-                      : AccountKind.finance,
-                  clearKind: c.selectedAccountKind == AccountKind.finance,
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 18,
-                margin: const EdgeInsets.symmetric(horizontal: 6),
-                color: theme.colorScheme.outline,
-              ),
-              ...AccountCategory.values.map(
-                (cat) => _FilterChipItem(
-                  label: cat.label,
-                  selected: c.selectedAccountCategory == cat,
-                  onTap: () => c.setAccountFilters(
-                    category: c.selectedAccountCategory == cat ? null : cat,
-                    clearCategory: c.selectedAccountCategory == cat,
+        // Active filter pills (only shown when filtered)
+        if (_hasActiveFilters)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                if (c.onlyFavoriteAccounts)
+                  InputChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.favoritesOnly),
+                    onDeleted: () => c.setAccountFilters(onlyFavorites: false),
                   ),
+                if (c.selectedAccountKind != null)
+                  InputChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.kindLabel(c.selectedAccountKind!)),
+                    onDeleted: () => c.setAccountFilters(clearKind: true),
+                  ),
+                if (c.selectedAccountCategory != null)
+                  InputChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.categoryLabel(c.selectedAccountCategory!)),
+                    onDeleted: () => c.setAccountFilters(clearCategory: true),
+                  ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => c.setAccountFilters(
+                    clearCategory: true,
+                    clearKind: true,
+                    onlyFavorites: false,
+                  ),
+                  child: Text(s.reset, style: const TextStyle(fontSize: 12)),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
 
         // Subtle health banner if weak/reused/expiring items exist
         if (audit.weakCount > 0 ||
@@ -361,13 +536,11 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      <String>[
-                        if (audit.weakCount > 0) '${audit.weakCount} sandi lemah',
-                        if (audit.reusedCount > 0)
-                          '${audit.reusedCount} sandi kembar',
-                        if (audit.expiringCount > 0)
-                          '${audit.expiringCount} key segera/sudah expired',
-                      ].join(' • '),
+                      s.weakNotice(
+                        audit.weakCount,
+                        audit.reusedCount,
+                        audit.expiringCount,
+                      ),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -376,7 +549,7 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
             ),
           ),
 
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
         // Main List (Flat OR Grouped by Brand)
         Expanded(
@@ -385,56 +558,61 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      c.accountSearchQuery.isNotEmpty
-                          ? 'Tidak ada akun atau API key yang cocok.'
-                          : 'Belum ada entri di Ruang Akun.\nTambahkan Google, Sosmed, Bank, atau API Key pertamamu.',
+                      c.accountSearchQuery.isNotEmpty || _hasActiveFilters
+                          ? s.noMatchingAccounts
+                          : s.emptyAccounts,
                       textAlign: TextAlign.center,
                       style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                     ),
                   ),
                 )
               : c.groupAccountsByBrand
-                  ? _buildGroupedByBrandList(context, c.groupedAccountsByService)
+                  ? _buildGroupedByBrandList(
+                      context,
+                      c.groupedAccountsByService,
+                      s,
+                    )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
                       itemCount: list.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (ctx, i) => _AccountCardRow(
-                        item: list[i],
-                        isSelected:
-                            widget.isDesktopSplit &&
-                            c.selectedAccountId == list[i].id,
-                        onTap: () => _openAccount(list[i]),
-                        onQuickCopyPrimary: () => _quickCopySecret(
-                          list[i].kind == AccountKind.apiKey
-                              ? list[i].apiKey
-                              : (list[i].email.isNotEmpty
-                                  ? list[i].email
-                                  : list[i].username),
-                          list[i].kind == AccountKind.apiKey
-                              ? 'API Key'
-                              : 'Username/Email',
-                        ),
-                        onQuickCopySecret: () => _quickCopySecret(
-                          list[i].kind == AccountKind.apiKey
-                              ? list[i].secretKey
-                              : (list[i].password.isNotEmpty
-                                  ? list[i].password
-                                  : list[i].pin),
-                          list[i].kind == AccountKind.apiKey
-                              ? 'Secret Key'
-                              : 'Password/PIN',
-                        ),
-                      ),
+                      itemBuilder: (ctx, i) {
+                        final acct = list[i];
+                        return _AccountCardRow(
+                          item: acct,
+                          isSelected: widget.isDesktopSplit &&
+                              c.selectedAccountId == acct.id,
+                          isSecretRevealed:
+                              _revealedAccountIds.contains(acct.id),
+                          onToggleReveal: () => _toggleInlineReveal(acct.id),
+                          onTap: () => _openAccount(acct),
+                          onQuickCopySecret: () => _quickCopySecret(
+                            _primarySecretOf(acct),
+                            acct.kind == AccountKind.apiKey
+                                ? 'Secret Key'
+                                : (acct.password.isNotEmpty
+                                    ? 'Password'
+                                    : 'PIN'),
+                          ),
+                        );
+                      },
                     ),
         ),
       ],
     );
   }
 
+  static String _primarySecretOf(AccountItem item) {
+    if (item.kind == AccountKind.apiKey) {
+      return item.secretKey.isNotEmpty ? item.secretKey : item.apiKey;
+    }
+    return item.password.isNotEmpty ? item.password : item.pin;
+  }
+
   Widget _buildGroupedByBrandList(
     BuildContext context,
     Map<String, List<AccountItem>> grouped,
+    AppStrings s,
   ) {
     final theme = Theme.of(context);
     final entries = grouped.entries.toList();
@@ -469,13 +647,15 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
             ),
             subtitle: Text(
-              '${items.length} entri tersimpan',
+              s.entriesCount(items.length),
               style: TextStyle(
                 fontSize: 12,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
             children: items.map((acct) {
+              final secret = _primarySecretOf(acct);
+              final revealed = _revealedAccountIds.contains(acct.id);
               return ListTile(
                 dense: true,
                 selected:
@@ -487,18 +667,42 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
                       : acct.primaryIdentifier,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                subtitle: acct.accountLabel.isNotEmpty
-                    ? Text(acct.primaryIdentifier)
-                    : null,
-                trailing: IconButton(
-                  tooltip: 'Salin Sandi / Secret',
-                  icon: const Icon(Icons.key_rounded, size: 17),
-                  onPressed: () => _quickCopySecret(
-                    acct.kind == AccountKind.apiKey
-                        ? acct.secretKey
-                        : (acct.password.isNotEmpty ? acct.password : acct.pin),
-                    acct.kind == AccountKind.apiKey ? 'Secret Key' : 'Password',
+                subtitle: Text(
+                  revealed && secret.isNotEmpty
+                      ? secret
+                      : (acct.accountLabel.isNotEmpty
+                          ? acct.primaryIdentifier
+                          : ''),
+                  style: TextStyle(
+                    fontFamily: revealed && secret.isNotEmpty
+                        ? ChenJianTheme.monoFontFamily
+                        : null,
                   ),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (secret.isNotEmpty)
+                      IconButton(
+                        icon: Icon(
+                          revealed
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 17,
+                        ),
+                        onPressed: () => _toggleInlineReveal(acct.id),
+                      ),
+                    if (secret.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        onPressed: () => _quickCopySecret(
+                          secret,
+                          acct.kind == AccountKind.apiKey
+                              ? 'Secret Key'
+                              : 'Password',
+                        ),
+                      ),
+                  ],
                 ),
                 onTap: () => _openAccount(acct),
               );
@@ -510,53 +714,30 @@ class _AccountsWorkspaceState extends State<AccountsWorkspace> {
   }
 }
 
-class _FilterChipItem extends StatelessWidget {
-  const _FilterChipItem({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: ChoiceChip(
-        visualDensity: VisualDensity.compact,
-        showCheckmark: false,
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
-      ),
-    );
-  }
-}
-
 class _AccountCardRow extends StatelessWidget {
   const _AccountCardRow({
     required this.item,
     required this.isSelected,
+    required this.isSecretRevealed,
+    required this.onToggleReveal,
     required this.onTap,
-    required this.onQuickCopyPrimary,
     required this.onQuickCopySecret,
   });
 
   final AccountItem item;
   final bool isSelected;
+  final bool isSecretRevealed;
+  final VoidCallback onToggleReveal;
   final VoidCallback onTap;
-  final VoidCallback onQuickCopyPrimary;
   final VoidCallback onQuickCopySecret;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hasSecret = item.password.isNotEmpty ||
-        item.secretKey.isNotEmpty ||
-        item.pin.isNotEmpty;
+    final secretValue = item.kind == AccountKind.apiKey
+        ? (item.secretKey.isNotEmpty ? item.secretKey : item.apiKey)
+        : (item.password.isNotEmpty ? item.password : item.pin);
+    final hasSecret = secretValue.isNotEmpty;
 
     return InkWell(
       borderRadius: BorderRadius.circular(12),
@@ -628,30 +809,42 @@ class _AccountCardRow extends StatelessWidget {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (isSecretRevealed && hasSecret) ...<Widget>[
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      secretValue,
+                      style: TextStyle(
+                        fontFamily: ChenJianTheme.monoFontFamily,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-            IconButton(
-              tooltip: item.kind == AccountKind.apiKey
-                  ? 'Salin API Key'
-                  : 'Salin Email / Username',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.copy_rounded, size: 17),
-              onPressed: onQuickCopyPrimary,
-            ),
-            if (hasSecret)
+            if (hasSecret) ...<Widget>[
               IconButton(
-                tooltip: item.kind == AccountKind.apiKey
-                    ? 'Salin Secret Key'
-                    : 'Salin Password / PIN',
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
-                  Icons.key_rounded,
+                  isSecretRevealed
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                   size: 18,
+                ),
+                onPressed: onToggleReveal,
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.copy_rounded,
+                  size: 17,
                   color: theme.colorScheme.primary,
                 ),
                 onPressed: onQuickCopySecret,
               ),
+            ],
           ],
         ),
       ),

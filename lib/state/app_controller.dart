@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/oauth_config.dart';
+import '../core/app_strings.dart';
 import '../core/crypto_service.dart';
 import '../core/hlc.dart';
 import '../core/platform_security.dart';
@@ -26,6 +27,7 @@ class AppController extends ChangeNotifier {
   // Navigation & Theme
   int _activeTabIndex = 0; // 0: Catatan, 1: Akun, 2: Setelan
   ThemeMode _themeMode = ThemeMode.system;
+  String _localeCode = 'id';
   bool _isGridMode = false;
   bool _autoSortChecklist = true;
   int _autoLockSeconds = 60; // 0 = immediate, 30, 60, 300
@@ -66,6 +68,8 @@ class AppController extends ChangeNotifier {
   // Getters
   int get activeTabIndex => _activeTabIndex;
   ThemeMode get themeMode => _themeMode;
+  String get localeCode => _localeCode;
+  AppStrings get s => AppStrings(isEn: _localeCode == 'en');
   bool get isGridMode => _isGridMode;
   bool get autoSortChecklist => _autoSortChecklist;
   int get autoLockSeconds => _autoLockSeconds;
@@ -118,6 +122,9 @@ class AppController extends ChangeNotifier {
     final themeStr = _db.getMeta('theme_mode');
     if (themeStr == 'light') _themeMode = ThemeMode.light;
     if (themeStr == 'dark') _themeMode = ThemeMode.dark;
+
+    final locStr = _db.getMeta('app_locale');
+    if (locStr == 'en' || locStr == 'id') _localeCode = locStr!;
 
     _isGridMode = _db.getMeta('notes_grid_mode') == 'true';
     _autoSortChecklist = _db.getMeta('auto_sort_checklist') != 'false';
@@ -262,6 +269,13 @@ class AppController extends ChangeNotifier {
       ThemeMode.system => 'system',
     };
     _db.setMeta('theme_mode', str);
+    notifyListeners();
+  }
+
+  void setLocaleCode(String code) {
+    if (code != 'id' && code != 'en') return;
+    _localeCode = code;
+    _db.setMeta('app_locale', code);
     notifyListeners();
   }
 
@@ -570,6 +584,44 @@ class AppController extends ChangeNotifier {
     final trashedIds =
         _allNotes.where((n) => n.isTrashed).map((n) => n.id).toList();
     for (final id in trashedIds) {
+      await deleteNotePermanently(id);
+    }
+  }
+
+  Future<void> batchTogglePin(Set<String> ids) async {
+    final targets = _allNotes.where((n) => ids.contains(n.id)).toList();
+    if (targets.isEmpty) return;
+    final shouldPin = targets.any((n) => !n.isPinned);
+    for (final n in targets) {
+      await saveNote(n.copyWith(isPinned: shouldPin));
+    }
+  }
+
+  Future<void> batchMoveToFolder(Set<String> ids, String folder) async {
+    final targets = _allNotes.where((n) => ids.contains(n.id)).toList();
+    for (final n in targets) {
+      await saveNote(n.copyWith(folder: folder));
+    }
+  }
+
+  Future<void> batchArchive(Set<String> ids, {required bool archive}) async {
+    final targets = _allNotes.where((n) => ids.contains(n.id)).toList();
+    for (final n in targets) {
+      await saveNote(n.copyWith(isArchived: archive, isPinned: false));
+    }
+  }
+
+  Future<void> batchMoveToTrash(Set<String> ids) async {
+    for (final id in ids.toList()) {
+      final note = getNoteById(id);
+      if (note != null) {
+        await moveToTrash(note);
+      }
+    }
+  }
+
+  Future<void> batchDeletePermanently(Set<String> ids) async {
+    for (final id in ids.toList()) {
       await deleteNotePermanently(id);
     }
   }

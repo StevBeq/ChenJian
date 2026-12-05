@@ -1,3 +1,4 @@
+import 'package:chenjian/core/app_strings.dart';
 import 'package:chenjian/core/brand_catalog.dart';
 import 'package:chenjian/core/crypto_service.dart';
 import 'package:chenjian/core/hlc.dart';
@@ -75,7 +76,7 @@ void main() {
     final clockMobile = HlcClock(nodeId: 'and01');
 
     final t1 = clockDesktop.now(physicalNowMs: 1000);
-    clockMobile.receive(t1, physicalNowMs: 950); // Mobile clock slightly behind!
+    clockMobile.receive(t1, physicalNowMs: 950);
     final t2 = clockMobile.now(physicalNowMs: 950);
     expect(t2.compareTo(t1) > 0, isTrue);
 
@@ -101,5 +102,14 @@ void main() {
     } finally {
       db.close();
     }
+  });
+
+  test('Bilingual AppStrings switches cleanly between Indonesian and English', () {
+    const id = AppStrings(isEn: false);
+    const en = AppStrings(isEn: true);
+    expect(id.navNotes, 'Catatan');
+    expect(en.navNotes, 'Notes');
+    expect(id.selectedCount(3), '3 dipilih');
+    expect(en.selectedCount(3), '3 selected');
   });
 }

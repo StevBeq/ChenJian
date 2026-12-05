@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/hlc.dart';
 import '../../core/platform_security.dart';
 import '../../models/note_model.dart';
@@ -152,17 +153,163 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
     _scheduleAutosave();
   }
 
+  void _insertTextAtCursor(String snippet, {int cursorShift = 0}) {
+    final sel = _bodyCtrl.selection;
+    final text = _bodyCtrl.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final newText = text.replaceRange(start, end, snippet);
+    final cursor = (start + snippet.length + cursorShift).clamp(0, newText.length);
+    _bodyCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+    _scheduleAutosave();
+  }
+
   void _insertCodeBlock() {
     final sel = _bodyCtrl.selection;
     final text = _bodyCtrl.text;
     final selected = sel.isValid ? sel.textInside(text) : '';
-    final block = '\n```\n${selected.isEmpty ? 'kode di sini' : selected}\n```\n';
+    final content = selected.isEmpty ? '' : selected;
+    final block = '\n```\n$content\n```\n';
     final start = sel.isValid ? sel.start : text.length;
     final end = sel.isValid ? sel.end : text.length;
     _bodyCtrl.value = TextEditingValue(
       text: text.replaceRange(start, end, block),
       selection: TextSelection.collapsed(offset: start + 5),
     );
+    _scheduleAutosave();
+  }
+
+  void _insertChecklistBlock() {
+    if (!_isChecklistMode && _checklist.isEmpty) {
+      setState(() {
+        _isChecklistMode = true;
+        _checklist.add(ChecklistEntry(id: IdGenerator.newId(), text: ''));
+      });
+      _scheduleAutosave();
+      _newCheckFocus.requestFocus();
+    } else {
+      _insertBlockPrefix('- [ ] ');
+    }
+  }
+
+  Future<void> _showInsertTableDialog() async {
+    final s = widget.controller.s;
+    int rows = 3;
+    int cols = 3;
+
+    final result = await showDialog<({int rows, int cols})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: Text(s.tableSizeTitle),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <(int, int)>[
+                    (2, 2),
+                    (3, 3),
+                    (4, 3),
+                    (4, 4),
+                  ].map((preset) {
+                    final active = rows == preset.$1 && cols == preset.$2;
+                    return ChoiceChip(
+                      showCheckmark: false,
+                      label: Text('${preset.$1} × ${preset.$2}'),
+                      selected: active,
+                      onSelected: (_) => setModal(() {
+                        rows = preset.$1;
+                        cols = preset.$2;
+                      }),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: rows,
+                        decoration: InputDecoration(labelText: s.rowsLabel),
+                        items: <int>[2, 3, 4, 5, 6, 8]
+                            .map((v) => DropdownMenuItem<int>(
+                                  value: v,
+                                  child: Text('$v'),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModal(() => rows = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: cols,
+                        decoration: InputDecoration(labelText: s.colsLabel),
+                        items: <int>[2, 3, 4, 5, 6]
+                            .map((v) => DropdownMenuItem<int>(
+                                  value: v,
+                                  child: Text('$v'),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModal(() => cols = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, (rows: rows, cols: cols)),
+              child: Text(s.insert),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result == null) return;
+    final header = '| ${List<String>.generate(result.cols, (i) => 'Col ${i + 1}').join(' | ')} |';
+    final sep = '| ${List<String>.filled(result.cols, '---').join(' | ')} |';
+    final bodyRows = List<String>.generate(
+      (result.rows - 1).clamp(1, 12),
+      (_) => '| ${List<String>.filled(result.cols, '   ').join(' | ')} |',
+    ).join('\n');
+    final tableMd = '\n$header\n$sep\n$bodyRows\n';
+    _insertTextAtCursor(tableMd);
+  }
+
+  void _toggleInlineChecklistLine(int lineIndex) {
+    final lines = _bodyCtrl.text.split('\n');
+    if (lineIndex < 0 || lineIndex >= lines.length) return;
+    final line = lines[lineIndex];
+    if (line.startsWith('- [ ] ')) {
+      lines[lineIndex] = '- [x] ${line.substring(6)}';
+    } else if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
+      lines[lineIndex] = '- [ ] ${line.substring(6)}';
+    } else {
+      return;
+    }
+    setState(() {
+      _bodyCtrl.text = lines.join('\n');
+    });
     _scheduleAutosave();
   }
 
@@ -185,6 +332,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
   }
 
   Future<void> _handleToggleLock() async {
+    final s = widget.controller.s;
     if (!widget.controller.isVaultUnlocked) {
       final unlocked = await showVaultUnlockDialog(context, widget.controller);
       if (!unlocked || !mounted) return;
@@ -202,9 +350,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            reloaded?.isLocked == true
-                ? 'Catatan berhasil dikunci dengan enkripsi brankas.'
-                : 'Kunci catatan dibuka.',
+            reloaded?.isLocked == true ? s.noteLockedSnack : s.noteUnlockedSnack,
           ),
         ),
       );
@@ -212,16 +358,17 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
   }
 
   Future<void> _promptAddTag() async {
+    final s = widget.controller.s;
     final tagCtrl = TextEditingController();
     final added = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Tambah Tag'),
+        title: Text(s.addTag),
         content: TextField(
           controller: tagCtrl,
           autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Contoh: kerja, belanja, ide',
+          decoration: InputDecoration(
+            hintText: s.tagHint,
             prefixText: '#',
           ),
           onSubmitted: (v) => Navigator.pop(ctx, v),
@@ -229,11 +376,11 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, tagCtrl.text),
-            child: const Text('Tambah'),
+            child: Text(s.add),
           ),
         ],
       ),
@@ -245,8 +392,92 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
     _scheduleAutosave();
   }
 
+  Future<void> _pickFolderDialog() async {
+    final s = widget.controller.s;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(s.folderSection),
+        children: widget.controller.folders
+            .map(
+              (f) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, f),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      f == _folder ? Icons.folder_rounded : Icons.folder_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      f,
+                      style: TextStyle(
+                        fontWeight:
+                            f == _folder ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (chosen != null) {
+      setState(() => _folder = chosen);
+      _scheduleAutosave();
+    }
+  }
+
+  void _pickPaperTintSheet() {
+    final s = widget.controller.s;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                s.paperColor,
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: ChenJianColors.noteTints.entries.map((entry) {
+                  final selected = _tintKey == entry.key;
+                  return ChoiceChip(
+                    showCheckmark: false,
+                    selected: selected,
+                    avatar: CircleAvatar(
+                      backgroundColor: entry.value.dot.withValues(alpha: 0.55),
+                      radius: 8,
+                    ),
+                    label: Text(entry.value.label),
+                    onSelected: (_) {
+                      setState(() => _tintKey = entry.key);
+                      _scheduleAutosave();
+                      Navigator.pop(ctx);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showRevisionsSheet() {
     final revs = widget.note.revisions;
+    final s = widget.controller.s;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -260,16 +491,16 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'Riwayat Versi Catatan (${revs.length})',
+                  '${s.revisions} (${revs.length})',
                   style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 12),
                 if (revs.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('Belum ada riwayat perubahan sebelumnya.'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Text(s.noRevisions),
                   )
                 else
                   Flexible(
@@ -283,7 +514,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            r.title.isEmpty ? '(Tanpa Judul)' : r.title,
+                            r.title.isEmpty ? s.untitled : r.title,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
@@ -300,7 +531,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                               _scheduleAutosave();
                               Navigator.pop(ctx);
                             },
-                            child: const Text('Pulihkan'),
+                            child: Text(s.restore),
                           ),
                         );
                       },
@@ -317,6 +548,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = widget.controller.s;
     final isDark = theme.brightness == Brightness.dark;
     final bg = ChenJianColors.resolveNoteCardBg(_tintKey, isDark);
     final lockedAndSealed =
@@ -331,7 +563,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
             : null,
         body: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
+            constraints: const BoxConstraints(maxWidth: 340),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -339,26 +571,20 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                 children: <Widget>[
                   Icon(
                     Icons.lock_outline_rounded,
-                    size: 42,
+                    size: 40,
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(height: 14),
                   Text(
                     widget.note.title.isEmpty
-                        ? 'Catatan Terkunci'
+                        ? s.lockedNoteTitle
                         : widget.note.title,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Isi catatan ini dienkripsi dengan kunci Ruang Akun.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   FilledButton.icon(
                     onPressed: () async {
                       final ok = await showVaultUnlockDialog(
@@ -374,7 +600,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                       }
                     },
                     icon: const Icon(Icons.key_rounded, size: 18),
-                    label: const Text('Buka Kunci Catatan'),
+                    label: Text(s.openLockBtn),
                   ),
                 ],
               ),
@@ -389,6 +615,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
 
     return Scaffold(
       backgroundColor: bg,
+      // Clean uncluttered AppBar: ONLY Back (mobile), Read/Edit toggle, and More Menu
       appBar: AppBar(
         backgroundColor: bg,
         leading: widget.isMobileFullScreen
@@ -401,137 +628,35 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
               )
             : null,
         automaticallyImplyLeading: false,
-        titleSpacing: widget.isMobileFullScreen ? 0 : 20,
-        title: Row(
-          children: <Widget>[
-            // Folder selector
-            PopupMenuButton<String>(
-              tooltip: 'Pilih Folder',
-              onSelected: (f) {
-                setState(() => _folder = f);
-                _scheduleAutosave();
-              },
-              itemBuilder: (_) => widget.controller.folders
-                  .map(
-                    (f) => PopupMenuItem<String>(
-                      value: f,
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            f == _folder
-                                ? Icons.folder_rounded
-                                : Icons.folder_outlined,
-                            size: 17,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(f),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: theme.colorScheme.outline),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.folder_outlined,
-                      size: 15,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _folder,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.arrow_drop_down_rounded,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                fmtDate,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
         actions: <Widget>[
-          if (!widget.note.isTrashed) ...<Widget>[
-            IconButton(
-              tooltip: _isPinned ? 'Lepas Pin' : 'Pin di Atas',
-              icon: Icon(
-                _isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                size: 20,
-                color: _isPinned ? theme.colorScheme.tertiary : null,
-              ),
-              onPressed: () {
-                setState(() => _isPinned = !_isPinned);
-                _scheduleAutosave();
-              },
-            ),
-            IconButton(
-              tooltip: _isChecklistMode
-                  ? 'Fokus Mode Teks'
-                  : 'Tampilkan Checklist',
-              icon: Icon(
-                _isChecklistMode
-                    ? Icons.checklist_rtl_rounded
-                    : Icons.check_box_outlined,
-                size: 20,
-                color: _isChecklistMode ? theme.colorScheme.primary : null,
-              ),
-              onPressed: () {
-                setState(() {
-                  _isChecklistMode = !_isChecklistMode;
-                  if (_isChecklistMode && _checklist.isEmpty) {
-                    _checklist.add(
-                      ChecklistEntry(id: IdGenerator.newId(), text: ''),
-                    );
-                  }
-                });
-                _scheduleAutosave();
-              },
-            ),
-            IconButton(
-              tooltip: _previewFormatted ? 'Mode Edit' : 'Mode Baca Rapi',
-              icon: Icon(
-                _previewFormatted
-                    ? Icons.edit_note_rounded
-                    : Icons.chrome_reader_mode_outlined,
-                size: 20,
-                color: _previewFormatted ? theme.colorScheme.primary : null,
-              ),
+          if (!widget.note.isTrashed)
+            TextButton.icon(
               onPressed: () {
                 _flushSaveNow();
                 setState(() => _previewFormatted = !_previewFormatted);
               },
+              icon: Icon(
+                _previewFormatted
+                    ? Icons.edit_outlined
+                    : Icons.chrome_reader_mode_outlined,
+                size: 18,
+              ),
+              label: Text(
+                _previewFormatted ? s.editMode : s.readMode,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
             ),
-          ],
           PopupMenuButton<String>(
-            tooltip: 'Opsi Catatan',
+            icon: const Icon(Icons.more_vert_rounded),
             onSelected: (action) async {
               switch (action) {
+                case 'pin':
+                  setState(() => _isPinned = !_isPinned);
+                  _scheduleAutosave();
+                case 'folder':
+                  await _pickFolderDialog();
+                case 'tint':
+                  _pickPaperTintSheet();
                 case 'lock':
                   await _handleToggleLock();
                 case 'archive':
@@ -545,7 +670,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                   );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Isi catatan disalin.')),
+                      SnackBar(content: Text(s.copiedNote)),
                     );
                   }
                 case 'trash':
@@ -564,52 +689,59 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
             },
             itemBuilder: (_) {
               if (widget.note.isTrashed) {
-                return const <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(
-                    value: 'restore',
-                    child: Text('Pulihkan Catatan'),
-                  ),
+                return <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(value: 'restore', child: Text(s.restore)),
                   PopupMenuItem<String>(
                     value: 'delete_forever',
-                    child: Text('Hapus Permanen'),
+                    child: Text(s.deletePermanent),
                   ),
                 ];
               }
               return <PopupMenuEntry<String>>[
                 PopupMenuItem<String>(
+                  value: 'pin',
+                  child: Text(_isPinned ? s.unpin : s.pin),
+                ),
+                PopupMenuItem<String>(
+                  value: 'folder',
+                  child: Text('${s.folderSection}: $_folder'),
+                ),
+                PopupMenuItem<String>(
+                  value: 'tint',
+                  child: Text(s.paperColor),
+                ),
+                PopupMenuItem<String>(
                   value: 'lock',
                   child: Text(
-                    widget.note.isLocked
-                        ? 'Lepas Kunci Enkripsi'
-                        : 'Kunci Catatan Ini',
+                    widget.note.isLocked ? s.unlockNote : s.lockNote,
                   ),
                 ),
                 PopupMenuItem<String>(
                   value: 'archive',
-                  child: Text(_isArchived ? 'Keluarkan dari Arsip' : 'Arsipkan'),
+                  child: Text(_isArchived ? s.unarchive : s.archive),
                 ),
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   value: 'revisions',
-                  child: Text('Riwayat Revisi'),
+                  child: Text(s.revisions),
                 ),
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   value: 'copy',
-                  child: Text('Salin Teks'),
+                  child: Text(s.copy),
                 ),
                 const PopupMenuDivider(),
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   value: 'trash',
-                  child: Text('Pindahkan ke Sampah'),
+                  child: Text(s.moveToTrash),
                 ),
               ];
             },
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
         children: <Widget>[
-          // Formatting & Paper Tint Bar (only in edit mode)
+          // Clean Single-Row Insert & Format Toolbar
           if (!_previewFormatted && !widget.note.isTrashed)
             Container(
               decoration: BoxDecoration(
@@ -623,81 +755,168 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: <Widget>[
+                    // + Insert Menu (Checklist, Table, Code, Quote, Divider, Date)
+                    PopupMenuButton<String>(
+                      tooltip: s.insert,
+                      onSelected: (what) {
+                        switch (what) {
+                          case 'checklist':
+                            _insertChecklistBlock();
+                          case 'table':
+                            _showInsertTableDialog();
+                          case 'code':
+                            _insertCodeBlock();
+                          case 'quote':
+                            _insertBlockPrefix('> ');
+                          case 'divider':
+                            _insertTextAtCursor('\n---\n');
+                          case 'timestamp':
+                            final stamp = DateFormat('dd MMM yyyy HH:mm')
+                                .format(DateTime.now());
+                            _insertTextAtCursor(stamp);
+                        }
+                      },
+                      itemBuilder: (_) => <PopupMenuEntry<String>>[
+                        PopupMenuItem<String>(
+                          value: 'checklist',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.check_box_outlined, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertChecklist),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'table',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.table_chart_outlined, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertTable),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'code',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.code_rounded, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertCode),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'quote',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.format_quote_rounded, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertQuote),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'divider',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.horizontal_rule_rounded, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertDivider),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'timestamp',
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.schedule_rounded, size: 18),
+                              const SizedBox(width: 10),
+                              Text(s.insertTimestamp),
+                            ],
+                          ),
+                        ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.add_rounded,
+                              size: 16,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              s.insert,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                     _FormatBtn(
-                      label: 'H1',
-                      tooltip: 'Judul Bagian',
+                      icon: Icons.check_box_outlined,
+                      tooltip: s.insertChecklist,
+                      onTap: _insertChecklistBlock,
+                    ),
+                    _FormatBtn(
+                      icon: Icons.table_chart_outlined,
+                      tooltip: s.insertTable,
+                      onTap: _showInsertTableDialog,
+                    ),
+                    _FormatBtn(
+                      label: 'H',
+                      bold: true,
+                      tooltip: 'Heading',
                       onTap: () => _insertBlockPrefix('## '),
                     ),
                     _FormatBtn(
                       label: 'B',
                       bold: true,
-                      tooltip: 'Tebal',
+                      tooltip: 'Bold',
                       onTap: () => _applyInlineWrap('**'),
                     ),
                     _FormatBtn(
                       label: 'I',
                       italic: true,
-                      tooltip: 'Miring',
+                      tooltip: 'Italic',
                       onTap: () => _applyInlineWrap('*'),
                     ),
                     _FormatBtn(
                       label: '==',
-                      tooltip: 'Stabilo / Highlight',
+                      tooltip: 'Highlight',
                       onTap: () => _applyInlineWrap('=='),
                     ),
                     _FormatBtn(
                       icon: Icons.format_list_bulleted_rounded,
-                      tooltip: 'Daftar Poin',
+                      tooltip: 'Bullet',
                       onTap: () => _insertBlockPrefix('- '),
                     ),
                     _FormatBtn(
-                      icon: Icons.format_quote_rounded,
-                      tooltip: 'Kutipan',
-                      onTap: () => _insertBlockPrefix('> '),
+                      icon: Icons.format_list_numbered_rounded,
+                      tooltip: 'Numbered',
+                      onTap: () => _insertBlockPrefix('1. '),
                     ),
                     _FormatBtn(
                       icon: Icons.code_rounded,
-                      tooltip: 'Blok Kode',
+                      tooltip: s.insertCode,
                       onTap: _insertCodeBlock,
                     ),
-                    const SizedBox(width: 10),
-                    Container(
-                      width: 1,
-                      height: 18,
-                      color: theme.colorScheme.outline,
-                    ),
-                    const SizedBox(width: 10),
-                    // Subtle Paper Tints
-                    ...ChenJianColors.noteTints.entries.map((entry) {
-                      final selected = _tintKey == entry.key;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(99),
-                          onTap: () {
-                            setState(() => _tintKey = entry.key);
-                            _scheduleAutosave();
-                          },
-                          child: Tooltip(
-                            message: 'Warna: ${entry.value.label}',
-                            child: Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: entry.value.dot.withValues(alpha: 0.35),
-                                border: Border.all(
-                                  color: selected
-                                      ? theme.colorScheme.onSurface
-                                      : theme.colorScheme.outline,
-                                  width: selected ? 2 : 1,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
                   ],
                 ),
               ),
@@ -710,12 +929,12 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 780),
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 48),
+                  padding: const EdgeInsets.fromLTRB(22, 16, 22, 48),
                   children: <Widget>[
                     // Title field
                     if (_previewFormatted)
                       Text(
-                        _titleCtrl.text.isEmpty ? 'Tanpa Judul' : _titleCtrl.text,
+                        _titleCtrl.text.isEmpty ? s.untitled : _titleCtrl.text,
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.5,
@@ -729,8 +948,8 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.5,
                         ),
-                        decoration: const InputDecoration(
-                          hintText: 'Judul catatan...',
+                        decoration: InputDecoration(
+                          hintText: s.titleHint,
                           filled: false,
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -739,14 +958,61 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                         ),
                       ),
 
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
 
-                    // Tags row
+                    // Quiet inline metadata (full date + folder + pin badge)
                     Wrap(
-                      spacing: 6,
+                      spacing: 10,
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
+                        Text(
+                          fmtDate,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: _previewFormatted ? null : _pickFolderDialog,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: theme.colorScheme.outline,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(
+                                  Icons.folder_outlined,
+                                  size: 13,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _folder,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_isPinned)
+                          Icon(
+                            Icons.push_pin_rounded,
+                            size: 14,
+                            color: theme.colorScheme.tertiary,
+                          ),
                         if (widget.note.isLocked)
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -767,7 +1033,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Terenkripsi',
+                                  s.encryptedBadge,
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -777,6 +1043,17 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                               ],
                             ),
                           ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    // Tags row
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
                         ..._tags.map(
                           (t) => InputChip(
                             label: Text('#$t'),
@@ -793,23 +1070,27 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                           ActionChip(
                             visualDensity: VisualDensity.compact,
                             avatar: const Icon(Icons.add_rounded, size: 15),
-                            label: const Text('Tag'),
+                            label: Text(s.addTag),
                             onPressed: _promptAddTag,
                           ),
                       ],
                     ),
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
 
                     // Interactive Checklist Section
                     if (_isChecklistMode || _checklist.isNotEmpty) ...<Widget>[
-                      _buildChecklistSection(theme),
-                      const SizedBox(height: 18),
+                      _buildChecklistSection(theme, s),
+                      const SizedBox(height: 16),
                     ],
 
-                    // Clean Rich Preview OR Distraction-Free Editor
+                    // Clean Rich Reader OR Distraction-Free Editor
                     if (_previewFormatted)
-                      _CleanFormattedNoteView(rawBody: _bodyCtrl.text)
+                      _CleanFormattedNoteView(
+                        rawBody: _bodyCtrl.text,
+                        strings: s,
+                        onToggleInlineCheck: _toggleInlineChecklistLine,
+                      )
                     else
                       TextField(
                         controller: _bodyCtrl,
@@ -823,9 +1104,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                           color: theme.colorScheme.onSurface,
                         ),
                         decoration: InputDecoration(
-                          hintText: _isChecklistMode
-                              ? 'Catatan tambahan di bawah daftar (opsional)...'
-                              : 'Tulis catatan, ide, atau potongan kode...',
+                          hintText: _isChecklistMode ? s.extraBodyHint : s.bodyHint,
                           filled: false,
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -843,7 +1122,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
     );
   }
 
-  Widget _buildChecklistSection(ThemeData theme) {
+  Widget _buildChecklistSection(ThemeData theme, AppStrings s) {
     final items = _displayChecklist;
     final doneCount = _checklist.where((e) => e.done).length;
 
@@ -860,7 +1139,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
           Row(
             children: <Widget>[
               Text(
-                'Checklist ($doneCount/${_checklist.length})',
+                '${s.insertChecklist} ($doneCount/${_checklist.length})',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -880,10 +1159,19 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                     });
                     _scheduleAutosave();
                   },
-                  child: const Text(
-                    'Hapus Selesai',
-                    style: TextStyle(fontSize: 12),
+                  child: Text(
+                    s.clearCompleted,
+                    style: const TextStyle(fontSize: 12),
                   ),
+                ),
+              if (!_previewFormatted && _checklist.isEmpty)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  onPressed: () {
+                    setState(() => _isChecklistMode = false);
+                    _scheduleAutosave();
+                  },
                 ),
             ],
           ),
@@ -944,7 +1232,7 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                                   : theme.colorScheme.onSurface,
                             ),
                             decoration: const InputDecoration(
-                              hintText: 'Item tugas...',
+                              hintText: 'Item...',
                               filled: false,
                               isDense: true,
                               border: InputBorder.none,
@@ -956,7 +1244,6 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                   ),
                   if (!_previewFormatted) ...<Widget>[
                     IconButton(
-                      tooltip: item.indent == 0 ? 'Jadikan Sub-item' : 'Naikkan Level',
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         item.indent == 0
@@ -977,7 +1264,6 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                       },
                     ),
                     IconButton(
-                      tooltip: 'Hapus baris',
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         Icons.close_rounded,
@@ -1013,20 +1299,20 @@ class _NoteEditorPaneState extends State<NoteEditorPane> {
                       controller: _newCheckCtrl,
                       focusNode: _newCheckFocus,
                       onSubmitted: _addChecklistItem,
-                      decoration: const InputDecoration(
-                        hintText: 'Tambah item baru lalu tekan Enter...',
+                      decoration: InputDecoration(
+                        hintText: s.checklistAddHint,
                         filled: false,
                         isDense: true,
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 6),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
                       ),
                     ),
                   ),
                   TextButton(
                     onPressed: _addChecklistItem,
-                    child: const Text('Tambah'),
+                    child: Text(s.add),
                   ),
                 ],
               ),
@@ -1088,43 +1374,98 @@ class _FormatBtn extends StatelessWidget {
   }
 }
 
-/// Clean Reader/Block Renderer for headings, quotes, bullet lists, inline bold/highlight,
-/// and copyable monospace code blocks without raw syntax noise.
+/// Clean Reader/Block Renderer supporting headings (H1-H3), quotes, bullet & numbered lists,
+/// interactive inline checklists (`- [ ]` / `- [x]`), pipe tables, inline bold/italic/highlight/code,
+/// and copyable code blocks.
 class _CleanFormattedNoteView extends StatelessWidget {
-  const _CleanFormattedNoteView({required this.rawBody});
+  const _CleanFormattedNoteView({
+    required this.rawBody,
+    required this.strings,
+    required this.onToggleInlineCheck,
+  });
 
   final String rawBody;
+  final AppStrings strings;
+  final void Function(int lineIndex) onToggleInlineCheck;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (rawBody.trim().isEmpty) {
       return Text(
-        '(Catatan kosong)',
+        strings.emptyPreview,
         style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
       );
     }
 
     final widgets = <Widget>[];
     final lines = rawBody.split('\n');
-    bool inCode = false;
-    final codeBuffer = <String>[];
+    int i = 0;
 
-    for (final line in lines) {
+    while (i < lines.length) {
+      final line = lines[i];
+
+      // 1. Code block ```
       if (line.trim().startsWith('```')) {
-        if (inCode) {
-          final codeText = codeBuffer.join('\n');
-          codeBuffer.clear();
-          inCode = false;
-          widgets.add(_buildCodeCard(context, codeText));
-        } else {
-          inCode = true;
+        final codeBuf = <String>[];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeBuf.add(lines[i]);
+          i++;
         }
+        i++; // skip closing ```
+        widgets.add(_buildCodeCard(context, codeBuf.join('\n')));
         continue;
       }
 
-      if (inCode) {
-        codeBuffer.add(line);
+      // 2. Markdown pipe table
+      if (line.trim().startsWith('|') &&
+          i + 1 < lines.length &&
+          _isTableSeparator(lines[i + 1])) {
+        final tableRows = <List<String>>[_splitTableRow(line)];
+        i += 2; // skip header + separator
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          tableRows.add(_splitTableRow(lines[i]));
+          i++;
+        }
+        widgets.add(_buildTableCard(context, tableRows));
+        continue;
+      }
+
+      // 3. Inline interactive checklist (- [ ] / - [x])
+      if (line.startsWith('- [ ] ') ||
+          line.startsWith('- [x] ') ||
+          line.startsWith('- [X] ')) {
+        final checked = !line.startsWith('- [ ] ');
+        final text = line.substring(6);
+        final capturedIndex = i;
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => onToggleInlineCheck(capturedIndex),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Checkbox(
+                    value: checked,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (_) => onToggleInlineCheck(capturedIndex),
+                  ),
+                  Expanded(
+                    child: _buildInlineRichText(
+                      context,
+                      text,
+                      strike: checked,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        i++;
         continue;
       }
 
@@ -1149,6 +1490,14 @@ class _CleanFormattedNoteView extends StatelessWidget {
             style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
         ));
+      } else if (line.startsWith('### ')) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 3),
+          child: Text(
+            line.substring(4),
+            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ));
       } else if (line.startsWith('> ')) {
         widgets.add(Container(
           margin: const EdgeInsets.symmetric(vertical: 6),
@@ -1168,13 +1517,36 @@ class _CleanFormattedNoteView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const Padding(
-                padding: EdgeInsets.only(top: 7, right: 8),
+                padding: EdgeInsets.only(top: 8, right: 8),
                 child: Icon(Icons.circle, size: 6),
               ),
               Expanded(child: _buildInlineRichText(context, line.substring(2))),
             ],
           ),
         ));
+      } else if (RegExp(r'^\d+\.\s+').hasMatch(line)) {
+        final match = RegExp(r'^(\d+\.)\s+(.*)$').firstMatch(line);
+        if (match != null) {
+          widgets.add(Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, right: 8),
+                  child: Text(
+                    match.group(1)!,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(child: _buildInlineRichText(context, match.group(2)!)),
+              ],
+            ),
+          ));
+        }
       } else if (line.trim().isEmpty) {
         widgets.add(const SizedBox(height: 10));
       } else {
@@ -1183,15 +1555,85 @@ class _CleanFormattedNoteView extends StatelessWidget {
           child: _buildInlineRichText(context, line),
         ));
       }
-    }
-
-    if (codeBuffer.isNotEmpty) {
-      widgets.add(_buildCodeCard(context, codeBuffer.join('\n')));
+      i++;
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widgets,
+    );
+  }
+
+  static bool _isTableSeparator(String line) {
+    final t = line.trim();
+    return t.startsWith('|') && RegExp(r'^[\|\s:\-]+$').hasMatch(t);
+  }
+
+  static List<String> _splitTableRow(String line) {
+    var trimmed = line.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.substring(1);
+    if (trimmed.endsWith('|')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed.split('|').map((c) => c.trim()).toList();
+  }
+
+  Widget _buildTableCard(BuildContext context, List<List<String>> rows) {
+    final theme = Theme.of(context);
+    final colCount = rows.fold<int>(0, (m, r) => r.length > m ? r.length : m);
+    if (colCount == 0) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: theme.colorScheme.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+          border: TableBorder.symmetric(
+            inside: BorderSide(color: theme.colorScheme.outline),
+          ),
+          children: rows.asMap().entries.map((entry) {
+            final isHeader = entry.key == 0;
+            final cells = List<String>.generate(
+              colCount,
+              (c) => c < entry.value.length ? entry.value[c] : '',
+            );
+            return TableRow(
+              decoration: isHeader
+                  ? BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                    )
+                  : null,
+              children: cells
+                  .map(
+                    (cell) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 72),
+                        child: Text(
+                          cell,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight:
+                                isHeader ? FontWeight.w700 : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            );
+          }).toList(),
+        ),
+      ),
     );
   }
 
@@ -1212,7 +1654,7 @@ class _CleanFormattedNoteView extends StatelessWidget {
           Row(
             children: <Widget>[
               Text(
-                'KODE',
+                'CODE',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -1226,7 +1668,7 @@ class _CleanFormattedNoteView extends StatelessWidget {
                   await PlatformSecurity.copyPlain(code);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Potongan kode disalin.')),
+                      SnackBar(content: Text(strings.copiedCode)),
                     );
                   }
                 },
@@ -1240,7 +1682,7 @@ class _CleanFormattedNoteView extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Salin',
+                      strings.copy,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1267,10 +1709,16 @@ class _CleanFormattedNoteView extends StatelessWidget {
     );
   }
 
-  Widget _buildInlineRichText(BuildContext context, String text) {
+  Widget _buildInlineRichText(
+    BuildContext context,
+    String text, {
+    bool strike = false,
+  }) {
     final theme = Theme.of(context);
     final spans = <InlineSpan>[];
-    final pattern = RegExp(r'(\*\*(.+?)\*\*)|(==(.+?)==)|(\*(.+?)\*)');
+    final pattern = RegExp(
+      r'(\*\*(.+?)\*\*)|(==(.+?)==)|(\*(.+?)\*)|(`(.+?)`)',
+    );
     int cursor = 0;
 
     for (final m in pattern.allMatches(text)) {
@@ -1297,6 +1745,15 @@ class _CleanFormattedNoteView extends StatelessWidget {
           text: m.group(6),
           style: const TextStyle(fontStyle: FontStyle.italic),
         ));
+      } else if (m.group(8) != null) {
+        spans.add(TextSpan(
+          text: ' ${m.group(8)} ',
+          style: TextStyle(
+            fontFamily: ChenJianTheme.monoFontFamily,
+            fontSize: 13.5,
+            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+          ),
+        ));
       }
       cursor = m.end;
     }
@@ -1309,7 +1766,10 @@ class _CleanFormattedNoteView extends StatelessWidget {
         style: TextStyle(
           fontSize: 15.5,
           height: 1.65,
-          color: theme.colorScheme.onSurface,
+          decoration: strike ? TextDecoration.lineThrough : null,
+          color: strike
+              ? theme.colorScheme.onSurfaceVariant
+              : theme.colorScheme.onSurface,
         ),
         children: spans,
       ),
