@@ -6,6 +6,7 @@ import '../notes/notes_workspace.dart';
 import '../settings/settings_workspace.dart';
 import '../theme/chenjian_theme.dart';
 import '../vault/accounts_workspace.dart';
+import '../widgets/chenjian_logo.dart';
 
 class AdaptiveShell extends StatefulWidget {
   const AdaptiveShell({super.key, required this.controller});
@@ -149,25 +150,8 @@ class _AdaptiveShellState extends State<AdaptiveShell>
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: Row(
                             children: <Widget>[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.tertiary,
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                                child: const Text(
-                                  '陈笺',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 9),
+                              const ChenJianLogo(size: 32, showWordmark: false),
+                              const SizedBox(width: 10),
                               const Expanded(
                                 child: Text(
                                   'ChenJian',

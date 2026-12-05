@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_controller.dart';
+import '../widgets/chenjian_logo.dart';
 
 Future<bool> showVaultUnlockDialog(
   BuildContext context,
@@ -131,19 +132,22 @@ class _VaultGateViewState extends State<VaultGateView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+            if (isSetup)
+              const ChenJianLogo(size: 64, showWordmark: true)
+            else
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.lock_outline_rounded,
+                  color: theme.colorScheme.primary,
+                  size: 24,
+                ),
               ),
-              child: Icon(
-                isSetup ? Icons.shield_outlined : Icons.lock_outline_rounded,
-                color: theme.colorScheme.primary,
-                size: 24,
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 16),

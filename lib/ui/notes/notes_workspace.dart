@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/note_model.dart';
 import '../../state/app_controller.dart';
 import '../theme/chenjian_theme.dart';
+import '../widgets/chenjian_logo.dart';
 import 'note_editor_pane.dart';
 
 class NotesWorkspace extends StatefulWidget {
@@ -165,15 +166,8 @@ class _NotesWorkspaceState extends State<NotesWorkspace> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(
-            '陈笺',
-            style: TextStyle(
-              fontSize: 30,
-              fontWeight: FontWeight.w700,
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-            ),
-          ),
-          const SizedBox(height: 10),
+          const ChenJianLogo(size: 84, showWordmark: true),
+          const SizedBox(height: 14),
           Text(
             'Pilih catatan di kiri atau buat catatan baru',
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
@@ -211,6 +205,10 @@ class _NotesWorkspaceState extends State<NotesWorkspace> {
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
           child: Row(
             children: <Widget>[
+              if (!widget.isDesktopSplit) ...<Widget>[
+                const ChenJianLogo(size: 28, showWordmark: false),
+                const SizedBox(width: 10),
+              ],
               Text(
                 'Catatan',
                 style: theme.textTheme.titleLarge?.copyWith(

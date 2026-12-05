@@ -7,6 +7,7 @@ import '../../core/platform_security.dart';
 import '../../state/app_controller.dart';
 import '../theme/chenjian_theme.dart';
 import '../vault/vault_gate_view.dart';
+import '../widgets/chenjian_logo.dart';
 
 class SettingsWorkspace extends StatefulWidget {
   const SettingsWorkspace({super.key, required this.controller});
@@ -328,25 +329,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace> {
                 // Brand Identity Card
                 Row(
                   children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.tertiary,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        '陈笺',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
+                    const ChenJianLogo(size: 52, showWordmark: true),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

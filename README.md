@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo/chenjian_logo.png" width="116" alt="ChenJian Logo" />
+
 # ChenJian · 陈笺
 
 **Zero-Knowledge Notes & Independent Account Vault for Android and Windows**
