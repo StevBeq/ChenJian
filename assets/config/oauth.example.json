@@ -1,0 +1,6 @@
+{
+  "desktopClientId": "YOUR_DESKTOP_CLIENT_ID.apps.googleusercontent.com",
+  "desktopClientSecret": "YOUR_DESKTOP_CLIENT_SECRET",
+  "androidClientId": "YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com",
+  "webClientId": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
+}
